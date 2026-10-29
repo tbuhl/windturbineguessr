@@ -117,6 +117,9 @@ async function boot(){
     setDemo(data.turbines.find(t=>t.oem==='Vestas'&&t.rotorDiameterM>=80)||data.turbines[0]);updatePack();
   }catch(error){showMessage('The turbine register could not load. Start the local server and open http://localhost:5173, rather than opening index.html directly.');toast(error.message);}
   try{$('api-key').value=sessionStorage.getItem('tg-google-key')||'';}catch{}
+  // The optional local server supplies a key from process memory. Static hosting
+  // has no runtime config; it deliberately never bundles a credential.
+  if(!$('api-key').value){try{const response=await fetch('./runtime-config.json',{cache:'no-store'});if(response.ok){const config=await response.json();if(typeof config.googleMapsKey==='string')$('api-key').value=config.googleMapsKey;}}catch{}}
   $('find-candidate').disabled=true;
 }
 $('practice-button').onclick=()=>startGame('practice');$('street-button').onclick=()=>startGame('street');$('guess-form').onsubmit=submitGuess;

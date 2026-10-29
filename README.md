@@ -7,10 +7,10 @@ A Denmark-first GeoGuessr-style game for a wind-industry Christmas lunch. Static
 From this folder:
 
 ```powershell
-python -m http.server 5173 --bind 127.0.0.1 --directory dist
+python scripts/serve.py
 ```
 
-Open **http://localhost:5173**. `npm run dev` runs the same command. Internet is needed for map tiles, fonts and Google Street View. No API key is bundled.
+Open **http://localhost:5173**. `npm run dev` runs the same command. Internet is needed for map tiles, fonts and Google Street View. No API key is bundled. To supply a key without writing it to a file, run `python scripts/serve.py --prompt-key`. Input is hidden and the key is held only in the server process's memory. Host setup will be prefilled; click Connect Street View. Stopping the server discards that copy. `GOOGLE_MAPS_API_KEY` can alternatively be supplied as an environment variable. A plain static HTTP server also works, with the key entered in Host setup.
 
 ## Prepare the lunch
 
