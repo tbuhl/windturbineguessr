@@ -1,0 +1,27 @@
+{
+  "auditedAt": "2026-10-29",
+  "normalizedSha256": "ed29de25ebf6ea197636e8bf3ee91fd5f526389c7aa805f12bf080cc675a784f",
+  "recordsChecked": {
+    "uswtdb": 4328,
+    "rivm": 183
+  },
+  "copyMismatches": [],
+  "independentPhysicalVerifications": 0,
+  "interpretation": "Import fidelity only: matching a source row does not establish correct specifications for the physical turbine in imagery. All 4,511 international candidates remain quarantined.",
+  "reportedCase": {
+    "id": "RIVM-BE-233",
+    "sourceLabel": "Senvion MM100, 2000 kW, 100 m",
+    "status": "disputed: source point does not securely identify the visible machine",
+    "viewpoint": [
+      51.2412899,
+      4.2455619
+    ],
+    "viewHeading": 119.46067900242224,
+    "planningMatch": "Engie E34_D1_WT01 is at bearing 118.8 degrees and 146.6 m; nearest Storm E34_D0_WT03 is at bearing 102.2 degrees and 397.5 m. Derived using offline EPSG:31370 to EPSG:4326 transformation from printed page 10 of the December 2024 planning document.",
+    "evidence": [
+      "https://dmvb.omgeving.vlaanderen.be/api/v1/dossier/PR3544/document/0d7644f0-e825-441e-a0e9-56bd18c6ca51",
+      "https://www.storm.be/windpark/melsele",
+      "https://old.storm.be/sites/default/files/images/jaarverslag_storm_cv_boekjaar_2022.pdf"
+    ]
+  }
+}

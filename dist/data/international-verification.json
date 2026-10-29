@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "reviewedAt": "2026-10-29",
+  "policy": "Only individually verified international records may enter scored games. Host visibility approval does not verify equipment specifications.",
+  "records": {
+    "RIVM-BE-233": {
+      "status": "disputed",
+      "reason": "User supplied Street View shows a turbine identified as Siemens, while the raw RIVM point says Senvion MM100. The imported point is not an unambiguous match to the neighbouring turbine positions in the independent 2024 planning table. No replacement OEM or dimensions are guessed.",
+      "reportedViewpoint": {"lat": 51.2412899, "lng": 4.2455619, "panoId": "isSh_Mz8XIGI5mdlu7lO3g", "heading": 119.46067900242224},
+      "sourceRecord": {"oem": "Senvion", "model": "Senvion MM100", "powerKw": 2000, "rotorDiameterM": 100, "lat": 51.241, "lng": 4.2469},
+      "evidenceUrls": [
+        "https://data.rivm.nl/geo/alo/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=alo:rivm_windturbines_ashoogte_actueel&resourceId=rivm_windturbines_ashoogte_actueel.233&outputFormat=application/json&srsName=EPSG:4326",
+        "https://dmvb.omgeving.vlaanderen.be/api/v1/dossier/PR3544/document/0d7644f0-e825-441e-a0e9-56bd18c6ca51"
+      ]
+    }
+  }
+}

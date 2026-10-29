@@ -1,0 +1,83 @@
+{
+  "reportedViewpoint": {
+    "lat": 51.2412899,
+    "lng": 4.2455619,
+    "heading": 119.46067900242224
+  },
+  "planningSource": "https://dmvb.omgeving.vlaanderen.be/api/v1/dossier/PR3544/document/0d7644f0-e825-441e-a0e9-56bd18c6ca51",
+  "printedPage": 10,
+  "turbines": [
+    {
+      "name": "Storm E34_D0_WT01",
+      "lat": 51.23963413778414,
+      "lng": 4.26063500827728,
+      "diameterInPlanningTable": 100,
+      "distanceFromViewpointM": 1068.6,
+      "bearingFromViewpoint": 99.9,
+      "planningLambert72": [
+        142449,
+        214418
+      ]
+    },
+    {
+      "name": "Storm E34_D0_WT02",
+      "lat": 51.239629616301116,
+      "lng": 4.255766542615644,
+      "diameterInPlanningTable": 100,
+      "distanceFromViewpointM": 736.2,
+      "bearingFromViewpoint": 104.5,
+      "planningLambert72": [
+        142109,
+        214418
+      ]
+    },
+    {
+      "name": "Storm E34_D0_WT03",
+      "lat": 51.24053294015791,
+      "lng": 4.251124904569945,
+      "diameterInPlanningTable": 100,
+      "distanceFromViewpointM": 397.5,
+      "bearingFromViewpoint": 102.2,
+      "planningLambert72": [
+        141785,
+        214519
+      ]
+    },
+    {
+      "name": "Engie E34_D1_WT01",
+      "lat": 51.24065503752755,
+      "lng": 4.247401563343807,
+      "diameterInPlanningTable": 117,
+      "distanceFromViewpointM": 146.6,
+      "bearingFromViewpoint": 118.8,
+      "planningLambert72": [
+        141525,
+        214533
+      ]
+    },
+    {
+      "name": "Engie E34_D1_WT02",
+      "lat": 51.24089598618604,
+      "lng": 4.229415719704391,
+      "diameterInPlanningTable": 113,
+      "distanceFromViewpointM": 1128.4,
+      "bearingFromViewpoint": 267.8,
+      "planningLambert72": [
+        140269,
+        214562
+      ]
+    },
+    {
+      "name": "Engie E34_D1_WT03",
+      "lat": 51.24084904863585,
+      "lng": 4.235515936585855,
+      "diameterInPlanningTable": 113,
+      "distanceFromViewpointM": 703.3,
+      "bearingFromViewpoint": 266.0,
+      "planningLambert72": [
+        140695,
+        214556
+      ]
+    }
+  ]
+}

@@ -1,6 +1,10 @@
 export function normalize(value) {
   return String(value ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
+export function normalizeOem(value) {
+  const name=normalize(value);
+  return ['ge','gewind','geenergy','generalelectric'].includes(name)?'ge':name;
+}
 export function distanceKm(a, b) {
   const r = Math.PI / 180;
   const h = Math.sin((b.lat-a.lat)*r/2)**2 + Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lng-a.lng)*r/2)**2;
@@ -15,16 +19,15 @@ export function numericScore(guess, actual) {
   const n = Number(guess);
   if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(actual) || actual <= 0) return 0;
   const error = Math.abs(n-actual)/actual;
-  return Math.round(1250*Math.max(0, 1-error/0.5));
+  return Math.round(1500*Math.max(0, 1-error/0.5));
 }
 export function scoreRound(turbine, guess) {
   const distance = guess.position ? distanceKm(guess.position, turbine) : null;
   const location = distance === null ? 0 : distance <= 0.1 ? 5000 : Math.round(5000*Math.exp(-distance/75));
   const parts = {
-    oem: normalize(guess.oem) && normalize(guess.oem) === normalize(turbine.oem) ? 1250 : 0,
-    model: normalize(guess.model) && normalize(guess.model) === normalize(turbine.model) ? 1250 : 0,
+    oem: normalizeOem(guess.oem) && normalizeOem(guess.oem) === normalizeOem(turbine.oem) ? 2000 : 0,
     power: numericScore(guess.power, turbine.powerKw),
-    blade: numericScore(guess.blade, turbine.bladeLengthM ?? turbine.bladeRadiusProxyM)
+    rotor: numericScore(guess.rotor, turbine.rotorDiameterM)
   };
   const knowledge = Object.values(parts).reduce((sum,n)=>sum+n,0);
   return {distance, location, knowledge, parts, total:location+knowledge};
@@ -37,6 +40,31 @@ export function seededShuffle(items, seed) {
   for(let i=out.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[out[i],out[j]]=[out[j],out[i]];}
   return out;
 }
+export function matchesScope(turbine,scope) {
+  const country=turbine.countryCode||'DK';
+  return scope==='DK'?country==='DK':scope==='international'?country!=='DK':true;
+}
+export function candidateOrder(turbines,seed,{scope='world',recent=[]}={}) {
+  const selected=turbines.filter(t=>matchesScope(t,scope));
+  const played=t=>recent.some(p=>p.id===t.id||(p.siteKey&&t.siteKey===p.siteKey)||(Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&distanceKm(p,t)<5));
+  function interleave(items,suffix){
+    const groups=new Map();
+    for(const t of items){const code=t.countryCode||'DK';if(!groups.has(code))groups.set(code,[]);groups.get(code).push(t);}
+    const countries=seededShuffle([...groups.keys()],`${seed}:${suffix}`);
+    const queues=countries.map(code=>seededShuffle(groups.get(code),`${seed}:${suffix}:${code}`));
+    const out=[];
+    for(let i=0;queues.some(q=>q.length>i);i++)for(const queue of queues)if(queue[i])out.push(queue[i]);
+    return out;
+  }
+  const fresh=[],seen=[];
+  for(const t of selected)(played(t)?seen:fresh).push(t);
+  // Balance countries, not raw record counts. Previously played regions are
+  // fallback candidates only, rather than locking a small saved pack in place.
+  return [...interleave(fresh,'fresh'),...interleave(seen,'seen')];
+}
+export function locationLabel(turbine) {
+  return [...new Set([turbine.siteName,turbine.municipality,turbine.country||'Denmark'].filter(Boolean))].join(', ');
+}
 export function validatePack(input, turbineIds) {
   if (input?.version !== 1 || !Array.isArray(input.rounds) || !input.rounds.length || input.rounds.length > 100) throw new Error('Use a version 1 round pack containing 1–100 scenes.');
   const seen = new Set();
@@ -45,6 +73,11 @@ export function validatePack(input, turbineIds) {
     if (seen.has(r.turbineId)) throw new Error('Each turbine can appear only once in a pack.');
     seen.add(r.turbineId);
     if (typeof r.panoId !== 'string' || !r.panoId.trim() || r.panoId.length > 300 || !Number.isFinite(r.heading) || !Number.isFinite(r.pitch) || Math.abs(r.pitch)>90 || !Number.isFinite(r.zoom) || r.zoom<0 || r.zoom>5) throw new Error('A scene has invalid panorama or camera settings.');
-    return {turbineId:r.turbineId, panoId:r.panoId, heading:((r.heading%360)+360)%360, pitch:r.pitch, zoom:r.zoom};
+    const scene = {turbineId:r.turbineId, panoId:r.panoId, heading:((r.heading%360)+360)%360, pitch:r.pitch, zoom:r.zoom, checked:r.checked!==false};
+    if (r.panoLat !== undefined || r.panoLng !== undefined) {
+      if (!Number.isFinite(r.panoLat) || Math.abs(r.panoLat)>90 || !Number.isFinite(r.panoLng) || Math.abs(r.panoLng)>180) throw new Error('A scene has invalid panorama coordinates.');
+      scene.panoLat=r.panoLat;scene.panoLng=r.panoLng;
+    }
+    return scene;
   });
 }

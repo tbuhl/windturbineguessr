@@ -4,3 +4,8 @@ __pycache__/
 *.log
 .env*
 .openai/local/
+sources/raw/
+sources/audit/*.jpg
+sources/audit/*.pdf
+sources/audit/*.html
+sources/audit/*-planning-*.txt

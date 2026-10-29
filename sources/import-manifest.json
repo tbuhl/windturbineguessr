@@ -1,0 +1,48 @@
+{
+  "retrievedAt": "2026-10-29",
+  "countries": {
+    "United States": 4328,
+    "Belgium": 101,
+    "Netherlands": 76,
+    "Germany": 6
+  },
+  "excluded": {
+    "uswtdb": {
+      "additional_points_in_same_project_spec_group": 56284
+    },
+    "rivm": {
+      "missing_or_implausible_required_answer": 672,
+      "manufacturer_not_explicitly_named": 3273,
+      "not_onshore": 1225
+    }
+  },
+  "inputs": [
+    {
+      "file": "uswtdb-2026-10-29.json",
+      "sha256": "788d1142a734cc342051c715392b7de7fb497f14b8cbd23417532a6305beb338"
+    },
+    {
+      "file": "rivm-windturbines-2026-10-29.geojson",
+      "sha256": "a451f8c4eda588991315ff592685b3cf4a194cacdf00402c70cb8e980fa32f1f"
+    }
+  ],
+  "sources": {
+    "uswtdb": {
+      "title": "U.S. Wind Turbine Database (USGS / LBNL / ACP)",
+      "url": "https://energy.usgs.gov/uswtdb/data/",
+      "apiUrl": "https://energy.usgs.gov/api/uswtdb/v1/turbines",
+      "fieldDefinitionsUrl": "https://energy.usgs.gov/uswtdb/api-doc/",
+      "retrievedAt": "2026-10-29",
+      "selection": "Onshore; no known partial retrofit; attribute and location confidence both 3 (full); complete OEM, rated kW, rotor diameter and coordinates. Up to three points per project/state/OEM/power/diameter group to limit farm overrepresentation."
+    },
+    "rivm": {
+      "title": "RIVM Atlas Leefomgeving: current wind turbines",
+      "url": "https://data.overheid.nl/dataset/83982-windturbines---ashoogte",
+      "apiUrl": "https://data.rivm.nl/geo/alo/wfs",
+      "layer": "alo:rivm_windturbines_ashoogte_actueel",
+      "retrievedAt": "2026-10-29",
+      "license": "Public domain, per data.overheid.nl dataset entry",
+      "selection": "Onshore, >=100 kW, complete diameter and coordinates. OEM must be explicitly named in wt_type; a bare model code is not used to infer a manufacturer. Includes the source layer's Belgian and German border records."
+    }
+  }
+}

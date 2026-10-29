@@ -1,0 +1,200 @@
+{
+  "excluded": {
+    "missing_unknown_or_unrecognized_oem": 313129,
+    "missing_or_ambiguous_numeric_answer": 19803,
+    "not_operating": 20062,
+    "outside_coarse_land_polygons": 5498,
+    "keep_original_danish_register": 4873,
+    "model_rotor_conflict": 510,
+    "implausible_or_small_turbine": 307,
+    "us_quality_flags_missing_or_source_disagreement": 11539
+  },
+  "completeEligibleBeforeSampling": 121141,
+  "spatiallySpreadBeforeCountryCap": 17686,
+  "modelConflictExamples": [
+    {
+      "source": "osm",
+      "id": 1359314845,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359314860,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359314883,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359314927,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359314982,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359315008,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359315055,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359315082,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359315120,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359315148,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359315156,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359315186,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359315226,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1359315291,
+      "model": "N80/2500",
+      "rotor": 90
+    },
+    {
+      "source": "osm",
+      "id": 1695954548,
+      "model": "G87",
+      "rotor": 80
+    },
+    {
+      "source": "osm",
+      "id": 1695955475,
+      "model": "G87",
+      "rotor": 80
+    },
+    {
+      "source": "osm",
+      "id": 1695957804,
+      "model": "G87",
+      "rotor": 80
+    },
+    {
+      "source": "osm",
+      "id": 1695960971,
+      "model": "G87",
+      "rotor": 80
+    },
+    {
+      "source": "osm",
+      "id": 1695961076,
+      "model": "G87",
+      "rotor": 80
+    },
+    {
+      "source": "osm",
+      "id": 1695961751,
+      "model": "G87",
+      "rotor": 80
+    }
+  ],
+  "inputSha256": "f665bfc3715c61d3c29f9429e61de29a6f080feec57c8668ced4d6d2324babc5",
+  "imported": 7294,
+  "countries": {
+    "Argentina": 1,
+    "Austria": 43,
+    "Australia": 97,
+    "Belgium": 25,
+    "Bulgaria": 3,
+    "Bolivia": 1,
+    "Brazil": 1,
+    "Canada": 730,
+    "Switzerland": 7,
+    "Chile": 3,
+    "China": 8,
+    "Cyprus": 1,
+    "Czechia": 21,
+    "Germany": 1500,
+    "Estonia": 12,
+    "Spain": 364,
+    "Finland": 83,
+    "France": 1500,
+    "United Kingdom": 92,
+    "Georgia": 1,
+    "Greece": 22,
+    "Croatia": 3,
+    "Hungary": 5,
+    "Indonesia": 3,
+    "Ireland": 26,
+    "Iran": 2,
+    "Iceland": 1,
+    "Italy": 21,
+    "Japan": 1,
+    "South Korea": 1,
+    "Sri Lanka": 3,
+    "Luxembourg": 24,
+    "Morocco": 2,
+    "Mongolia": 3,
+    "Nigeria": 1,
+    "Netherlands": 107,
+    "Philippines": 1,
+    "Poland": 18,
+    "Portugal": 17,
+    "Romania": 5,
+    "Sweden": 982,
+    "Slovenia": 2,
+    "Thailand": 16,
+    "Turkey": 20,
+    "Ukraine": 3,
+    "United States": 1499,
+    "United States of America": 1,
+    "Uruguay": 8,
+    "Uzbekistan": 1,
+    "Vietnam": 3
+  },
+  "sourceCounts": {
+    "osm": 1138,
+    "canada": 730,
+    "mastr": 1490,
+    "georisques": 1456,
+    "vindbrukskollen": 981,
+    "uswtdb": 1499
+  },
+  "reportedExampleExcluded": true,
+  "qualityStatement": "Complete and source-documented, not independently field-verified. The previously disputed RIVM source is not used."
+}
