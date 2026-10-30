@@ -8,6 +8,7 @@ import os
 import re
 import socket
 import threading
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 from functools import partial
@@ -16,6 +17,12 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 DIST = Path(__file__).resolve().parents[1] / 'dist'
+
+
+def normalize_oem(value):
+    name = re.sub(r'\s+(gmbh|b\.?v\.?|a/s|a\.?s\.?|ag|ltd|inc)\.?$', '', str(value).strip(), flags=re.I)
+    name = re.sub(r'[^a-z0-9]', '', unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode().lower())
+    return {'gewind': 'ge', 'geenergy': 'ge', 'generalelectric': 'ge', 'gevernova': 'ge', 'siemensgamesarenewableenergy': 'siemensgamesa', 'sgre': 'siemensgamesa', 'mhivestasoffshorewind': 'mhivestas'}.get(name, name)
 
 
 def lan_addresses():
@@ -71,6 +78,7 @@ class LocalServer(ThreadingHTTPServer):
         ventodyne = json.loads((DIST / 'data/ventodyne.json').read_text(encoding='utf-8'))
         documented = [t for t in ventodyne['turbines'] if documented_ventodyne(t, ventodyne)]
         self.turbine_ids = {t['id'] for t in register['turbines'] + verified_international + documented}
+        self.turbines = {t['id']: dict(t, countryCode=t.get('countryCode', 'DK')) for t in register['turbines'] + verified_international + documented}
         self.quarantined_ids = {t['id'] for t in international['turbines']} - self.turbine_ids
         super().__init__(*args, **kwargs)
 
@@ -152,6 +160,12 @@ class Handler(SimpleHTTPRequestHandler):
                 scope = data.get('scope', 'world')
                 if scope not in {'world', 'DK', 'international'}:
                     raise ValueError('Choose World, Denmark or International.')
+                round_seconds = data.get('roundSeconds', 180)
+                if type(round_seconds) is not int or not 30 <= round_seconds <= 1800:
+                    raise ValueError('Round time must be between 30 seconds and 30 minutes.')
+                oem_filter = data.get('oemFilter', '')
+                if not isinstance(oem_filter, str) or len(oem_filter) > 100:
+                    raise ValueError('Invalid OEM filter.')
                 rounds = data.get('rounds')
                 if not isinstance(rounds, list) or not 1 <= len(rounds) <= 5:
                     raise ValueError('A game needs 1–5 rounds.')
@@ -161,6 +175,11 @@ class Handler(SimpleHTTPRequestHandler):
                         raise ValueError('International turbine has not passed independent data verification. Use Denmark.')
                     if not isinstance(scene, dict) or scene.get('turbineId') not in self.server.turbine_ids:
                         raise ValueError('Unknown turbine in round list.')
+                    turbine = self.server.turbines[scene['turbineId']]
+                    if oem_filter and normalize_oem(turbine['oem']) != normalize_oem(oem_filter):
+                        raise ValueError('Turbine does not match the chosen OEM.')
+                    if (scope == 'DK' and turbine['countryCode'] != 'DK') or (scope == 'international' and turbine['countryCode'] == 'DK'):
+                        raise ValueError('Turbine is outside the chosen location pool.')
                     if scene['turbineId'] in seen:
                         raise ValueError('A turbine cannot appear twice.')
                     seen.add(scene['turbineId'])
@@ -176,7 +195,7 @@ class Handler(SimpleHTTPRequestHandler):
                             raise ValueError('Invalid panorama camera settings.')
                 with self.server.room_lock:
                     if code not in self.server.rooms:
-                        self.server.rooms[code] = {'code': code, 'id': uuid.uuid4().hex, 'version': 1, 'scope': scope, 'rounds': rounds,
+                        self.server.rooms[code] = {'code': code, 'id': uuid.uuid4().hex, 'version': 1, 'scope': scope, 'roundSeconds': round_seconds, 'oemFilter': oem_filter, 'rounds': rounds,
                                                    'createdAt': datetime.now(timezone.utc).isoformat(), 'scores': []}
                     # Existing games are immutable. Setup edits never replace a
                     # round list already being used by participants.
@@ -193,12 +212,25 @@ class Handler(SimpleHTTPRequestHandler):
                         raise ValueError('Missing participant ID.')
                     if not isinstance(data.get('team'), str) or not 1 <= len(data['team']) <= 30:
                         raise ValueError('Enter a team name of up to 30 characters.')
-                    maximum = len(room['rounds']) * 5000
+                    completed = data.get('completedRounds', len(room['rounds']))
+                    if type(completed) is not int or not 0 <= completed <= len(room['rounds']):
+                        raise ValueError('Invalid completed round count.')
+                    current_round = data.get('currentRound', None)
+                    if current_round is not None and (type(current_round) is not int or current_round != completed + 1 or current_round > len(room['rounds'])):
+                        raise ValueError('Invalid current round.')
+                    revision = data.get('revision', 0)
+                    if type(revision) is not int or revision < 0:
+                        raise ValueError('Invalid score revision.')
+                    maximum = completed * 5000
                     for key in ('location', 'knowledge'):
                         if type(data.get(key)) is not int or not 0 <= data[key] <= maximum:
                             raise ValueError('Score outside this game’s range.')
                     entry = {k: data[k] for k in ('playerId', 'team', 'location', 'knowledge')}
-                    entry.update({'mode': 'street', 'rounds': len(room['rounds']), 'seed': code, 'date': datetime.now(timezone.utc).isoformat()})
+                    entry.update({'mode': 'street', 'rounds': len(room['rounds']), 'completedRounds': completed, 'currentRound': current_round, 'revision': revision, 'seed': code, 'date': datetime.now(timezone.utc).isoformat()})
+                    previous = next((s for s in room['scores'] if s['playerId'] == entry['playerId']), None)
+                    if previous and (completed < previous['completedRounds'] or revision < previous['revision']):
+                        self.json_response({'saved': False, 'stale': True})
+                        return
                     room['scores'] = [s for s in room['scores'] if s['playerId'] != entry['playerId']] + [entry]
                     self.json_response({'saved': True})
                 return

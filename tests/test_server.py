@@ -64,6 +64,31 @@ class ServerTests(unittest.TestCase):
                 unchanged = request('/api/rooms', {'code': 'LUNCH', 'rounds': [replacement]}, base)
                 self.assertEqual(unchanged['id'], original['id'])
                 self.assertEqual(unchanged['rounds'], [scene])
+                self.assertEqual(original['roundSeconds'], 180)
+                for invalid_time in [0, 29, 1801, True, '180', 60.5]:
+                    with self.assertRaises(HTTPError):
+                        request('/api/rooms', {'code': 'BADTIME', 'rounds': [scene], 'roundSeconds': invalid_time}, base)
+                vestas = next(t for t in server.turbines.values() if t['oem'] == 'Vestas' and t['countryCode'] == 'DK')
+                route = [{**scene, 'turbineId': vestas['id']}, {**scene, 'turbineId': next(t['id'] for t in server.turbines.values() if t['oem'] == 'Vestas' and t['id'] != vestas['id'])}]
+                timed = request('/api/rooms', {'code': 'TIMED', 'rounds': route, 'roundSeconds': 90, 'oemFilter': 'Vestas'}, base)
+                self.assertEqual(timed['roundSeconds'], 90)
+                self.assertEqual(timed['oemFilter'], 'Vestas')
+                unchanged_settings = request('/api/rooms', {'code': 'TIMED', 'rounds': route, 'roundSeconds': 300}, base)
+                self.assertEqual(unchanged_settings['roundSeconds'], 90)
+                self.assertEqual(unchanged_settings['oemFilter'], 'Vestas')
+                for settings in [{'oemFilter': 'Enercon'}, {'scope': 'international'}]:
+                    with self.assertRaises(HTTPError):
+                        request('/api/rooms', {'code': 'WRONGPOOL', 'rounds': [{**scene, 'turbineId': vestas['id']}], **settings}, base)
+                progress = {'playerId': 'LIVE', 'team': 'Live team', 'location': 0, 'knowledge': 0, 'completedRounds': 0, 'currentRound': 1, 'revision': 1}
+                request('/api/rooms/TIMED/scores', progress, base)
+                self.assertEqual(request('/api/rooms/TIMED')['scores'][0]['completedRounds'], 0)
+                request('/api/rooms/TIMED/scores', {**progress, 'completedRounds': 1, 'currentRound': 2, 'location': 4200, 'knowledge': 3800, 'revision': 2}, base)
+                self.assertTrue(request('/api/rooms/TIMED/scores', progress, base)['stale'])
+                live = request('/api/rooms/TIMED')['scores'][0]
+                self.assertEqual(live['location'], 4200)
+                self.assertEqual(live['completedRounds'], 1)
+                with self.assertRaises(HTTPError):
+                    request('/api/rooms/TIMED/scores', {**progress, 'location': 1}, base)
                 for player, score in [('A', 4000), ('B', 4500)]:
                     request('/api/rooms/LUNCH/scores', {'playerId': player, 'team': player, 'location': score, 'knowledge': 3000}, base)
                 self.assertEqual(len(request('/api/rooms/LUNCH')['scores']), 2)

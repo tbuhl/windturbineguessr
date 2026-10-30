@@ -2,8 +2,27 @@ export function normalize(value) {
   return String(value ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 export function normalizeOem(value) {
-  const name=normalize(value);
-  return ['ge','gewind','geenergy','generalelectric'].includes(name)?'ge':name;
+  const name=normalize(String(value??'').trim().replace(/\s+(gmbh|b\.?v\.?|a\/s|a\.?s\.?|ag|ltd|inc)\.?$/i,''));
+  const aliases={gewind:'ge',geenergy:'ge',generalelectric:'ge',gevernova:'ge',siemensgamesarenewableenergy:'siemensgamesa',sgre:'siemensgamesa',mhivestasoffshorewind:'mhivestas'};
+  return aliases[name]||name;
+}
+export function oemScore(guess, actual) {
+  const a=normalizeOem(guess),b=normalizeOem(actual);
+  if(!a||!b)return 0;
+  if(a===b)return 2000;
+  if([['siemens','siemensgamesa'],['gamesa','siemensgamesa']].some(pair=>pair.includes(a)&&pair.includes(b)))return 1800;
+  // One small typo is forgiven; broad substring matches could reward a different OEM.
+  if(Math.min(a.length,b.length)<5||Math.abs(a.length-b.length)>1)return 0;
+  if(a.length===b.length){const diff=[...a].map((c,i)=>c===b[i]?-1:i).filter(i=>i>=0);return diff.length===1||(diff.length===2&&diff[1]===diff[0]+1&&a[diff[0]]===b[diff[1]]&&a[diff[1]]===b[diff[0]])?1800:0;}
+  const [short,long]=a.length<b.length?[a,b]:[b,a];let i=0;while(i<short.length&&short[i]===long[i])i++;
+  return short.slice(i)===long.slice(i+1)?1800:0;
+}
+export function matchesOem(turbine, oem='') {
+  return !oem||normalizeOem(turbine.oem)===normalizeOem(oem);
+}
+export function locationScore(distance, scope='DK') {
+  if(distance===null||!Number.isFinite(distance)||distance<0)return 0;
+  return distance<=0.1?5000:Math.round(5000*Math.exp(-distance/(scope==='DK'?75:3000)));
 }
 export function distanceKm(a, b) {
   const r = Math.PI / 180;
@@ -21,11 +40,11 @@ export function numericScore(guess, actual) {
   const error = Math.abs(n-actual)/actual;
   return Math.round(1500*Math.max(0, 1-error/0.5));
 }
-export function scoreRound(turbine, guess) {
+export function scoreRound(turbine, guess, scope='DK') {
   const distance = guess.position ? distanceKm(guess.position, turbine) : null;
-  const location = distance === null ? 0 : distance <= 0.1 ? 5000 : Math.round(5000*Math.exp(-distance/75));
+  const location = locationScore(distance,scope);
   const parts = {
-    oem: normalizeOem(guess.oem) && normalizeOem(guess.oem) === normalizeOem(turbine.oem) ? 2000 : 0,
+    oem: oemScore(guess.oem,turbine.oem),
     power: numericScore(guess.power, turbine.powerKw),
     rotor: numericScore(guess.rotor, turbine.rotorDiameterM)
   };
@@ -44,8 +63,8 @@ export function matchesScope(turbine,scope) {
   const country=turbine.countryCode||'DK';
   return scope==='DK'?country==='DK':scope==='international'?country!=='DK':true;
 }
-export function candidateOrder(turbines,seed,{scope='world',recent=[]}={}) {
-  const selected=turbines.filter(t=>matchesScope(t,scope));
+export function candidateOrder(turbines,seed,{scope='world',oem='',recent=[]}={}) {
+  const selected=turbines.filter(t=>matchesScope(t,scope)&&matchesOem(t,oem));
   const played=t=>recent.some(p=>p.id===t.id||(p.siteKey&&t.siteKey===p.siteKey)||(Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&distanceKm(p,t)<5));
   function interleave(items,suffix){
     const groups=new Map();

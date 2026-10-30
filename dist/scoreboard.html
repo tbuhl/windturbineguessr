@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Turbine Guessr · Live scores</title><link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"><script type="module" src="scoreboard.js"></script></head>
+<body class="scoreboard-page"><main>
+  <header class="scoreboard-header"><div><p class="eyebrow">TURBINE GUESSR · LIVE LEADERBOARD</p><h1>The lunch leaderboard.</h1><p id="scoreboard-details">Enter a game code to follow the scores.</p></div><button id="fullscreen-scores" class="outline-button">Full screen</button></header>
+  <form id="scoreboard-form" class="host-row"><label for="scoreboard-code">GAME CODE<input id="scoreboard-code" maxlength="40" required autocomplete="off" placeholder="WIND-ABC123"></label><button class="dark-button">Show game</button></form>
+  <p id="scoreboard-status" class="notice" role="status">Connect to the same server as the players.</p>
+  <section id="scoreboard-content" aria-label="Team standings"></section>
+  <p class="field-note">Refreshes every two seconds. Totals include submitted rounds only; teams advance at their own pace.</p>
+</main></body></html>

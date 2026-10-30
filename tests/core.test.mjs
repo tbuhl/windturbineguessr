@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {scoreRound,numericScore,distanceKm,bearing,seededShuffle,validatePack,candidateOrder,locationLabel} from '../dist/core.js';
+import {scoreRound,numericScore,distanceKm,bearing,seededShuffle,validatePack,candidateOrder,locationLabel,oemScore,normalizeOem,locationScore,matchesOem} from '../dist/core.js';
+import {renderLeaderboard} from '../dist/leaderboard.js';
 
 const turbine={id:'one',oem:'Vestas',model:'V 90-2.0 MW',powerKw:2000,rotorDiameterM:90,lat:56,lng:10};
 test('an exact location and complete correct knowledge earn 10,000 points',()=>{
@@ -52,6 +53,37 @@ test('world candidates balance countries, honour pools, and prefer new regions a
 test('GE manufacturer naming variants are accepted without changing other OEM identities',()=>{
   for(const name of ['GE','GE Wind','GE Energy','General Electric'])assert.equal(scoreRound({...turbine,oem:'GE'},{oem:name}).parts.oem,2000);
   assert.equal(scoreRound({...turbine,oem:'Bonus'},{oem:'Siemens'}).parts.oem,0);
+});
+test('world distance scoring distinguishes nearby continents from the far side of the world',()=>{
+  const greece={...turbine,lat:38,lng:23};
+  const spain=scoreRound(greece,{position:{lat:40,lng:-3}},'world');
+  const argentina=scoreRound(greece,{position:{lat:-50,lng:-70}},'world');
+  assert.ok(spain.location>2000&&spain.location<3000);
+  assert.ok(argentina.location<100);assert.ok(spain.location>argentina.location+2000);
+  assert.equal(locationScore(2000,'world'),2567);assert.equal(locationScore(2000,'international'),2567);
+  assert.equal(locationScore(0.1,'world'),5000);assert.equal(locationScore(0.1,'DK'),5000);
+  assert.ok(locationScore(150,'DK')<1000);assert.equal(locationScore(null,'world'),0);
+  assert.equal(scoreRound(turbine,{position:turbine},'world').location,5000);
+});
+test('OEM scoring accepts legal suffixes, aliases, merger names and small typos without broad matches',()=>{
+  assert.equal(normalizeOem('Vestas'),'vestas');
+  for(const [a,b] of [['ENERCON GmbH','Enercon'],['Siemens Gamesa Renewable Energy A/S','Siemens Gamesa'],['EWT B.V.','EWT'],['SGRE','Siemens Gamesa']])assert.equal(oemScore(a,b),2000);
+  for(const [a,b] of [['Siemens','Siemens Gamesa Renewable Energy A/S'],['Gamesa','Siemens Gamesa'],['VetsaS','Vestas'],['Siemans','Siemens'],['Enercoon','Enercon'],['Enercn','Enercon']])assert.equal(oemScore(a,b),1800);
+  for(const [a,b] of [['','Vestas'],['GE','Gamesa'],['Siemens','Senvion'],['Siemens','Gamesa'],['Vestas','NEG Micon'],['Nordex','Nordtank'],['Wind','Wind World']])assert.equal(oemScore(a,b),0);
+});
+test('OEM mode filters both practice and Street View candidates with consistent brand spelling',()=>{
+  const items=[{...turbine,countryCode:'DK'},{...turbine,id:'two',oem:'ENERCON GmbH',countryCode:'DK'},{...turbine,id:'three',oem:'Enercon',countryCode:'DE'}];
+  assert.equal(candidateOrder(items,'x',{oem:'Vestas'}).length,1);
+  assert.deepEqual(candidateOrder(items,'x',{scope:'international',oem:'Enercon'}).map(t=>t.id),['three']);
+  assert.equal(candidateOrder(items,'x',{oem:'Enercon'}).length,2);
+  assert.equal(candidateOrder(items,'x',{oem:'Shanghai Electric'}).length,0);
+  assert.equal(matchesOem(turbine,''),true);
+});
+test('live standings include unfinished teams, sort totals and escape team names',()=>{
+  const entries=[{team:'<img src=x>',seed:'GAME',rounds:5,completedRounds:1,currentRound:2,location:2000,knowledge:1000},{team:'Leader',seed:'GAME',rounds:5,completedRounds:5,location:20000,knowledge:18000}];
+  const html=renderLeaderboard(entries);
+  assert.ok(html.indexOf('Leader')<html.indexOf('&lt;img'));assert.match(html,/Playing round 2/);assert.match(html,/Finished/);assert.match(html,/38,000/);assert.doesNotMatch(html,/<img/);
+  assert.equal(entries[0].team,'<img src=x>');
 });
 test('round-pack validation rejects unknown turbines, duplicates and unsafe camera values',()=>{
   const scene={turbineId:'one',panoId:'abc',heading:-10,pitch:5,zoom:1};

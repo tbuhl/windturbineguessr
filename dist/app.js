@@ -1,14 +1,16 @@
-import {scoreRound, seededShuffle, bearing, distanceKm, validatePack, candidateOrder, matchesScope, locationLabel} from './core.js';
+import {scoreRound, seededShuffle, bearing, distanceKm, validatePack, candidateOrder, matchesScope, matchesOem, normalizeOem, locationLabel} from './core.js';
 import {landscape} from './landscape.js';
 import {GameSessions, randomId, newGameCode} from './sessions.js';
 import {buildCatalogue} from './catalogue.js';
+import {renderLeaderboard} from './leaderboard.js';
 
 const $ = id => document.getElementById(id);
 const escape = v => String(v ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const format = n => Math.round(n).toLocaleString('en-GB');
-const state = {turbines:[], byId:new Map(), sources:{}, scope:'DK', pack:[], active:false, mode:'practice', rounds:[], index:0, results:[], guess:null, submitted:false, google:false, candidate:null, busy:false, hostBusy:false, viewToken:0, packKey:'', seed:'', team:'', room:null, playerId:randomId()};
+const state = {turbines:[], byId:new Map(), sources:{}, scope:'DK', oemFilter:'', roundSeconds:180, deadline:null, revision:0, pack:[], active:false, mode:'practice', rounds:[], index:0, results:[], guess:null, submitted:false, google:false, candidate:null, busy:false, hostBusy:false, viewToken:0, packKey:'', seed:'', team:'', room:null, playerId:randomId()};
 const sessions = new GameSessions();
-let map, guessMarker, resultLayers=[], reviewMap, reviewMapLayers=[], panorama, hostPanorama, reviewPanorama, reviewLockedPano=null, review=null, hostLockedPano=null, lockedPano=null, googlePromise, toastTimer;
+let map, guessMarker, resultLayers=[], reviewMap, reviewMapLayers=[], panorama, hostPanorama, reviewPanorama, reviewLockedPano=null, review=null, hostLockedPano=null, lockedPano=null, googlePromise, toastTimer, roundTimer, leaderboardTimer, leaderboardLoading=false;
+let scoreQueue=Promise.resolve();
 let panX=0, panY=0, demoZoom=1, drag=null;
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,5500);}
 function readStorage(key, fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
@@ -17,6 +19,29 @@ function showMessage(message){$('viewer-message').textContent=message;$('viewer-
 function setBusy(busy){state.busy=busy;$('street-button').disabled=busy;$('join-button').disabled=busy;$('practice-button').disabled=busy;}
 function setHostBusy(busy){state.hostBusy=busy;$('find-candidate').disabled=busy||!state.google;$('save-candidate').disabled=busy||!state.candidate;}
 function updatePack(){ $('pack-count').textContent=`${state.pack.length} checked scene${state.pack.length===1?'':'s'}`;$('export-pack').disabled=!state.pack.length; }
+function updateOemCount(){
+  const count=state.turbines.filter(t=>matchesScope(t,$('pool').value)&&matchesOem(t,$('oem-filter').value)).length;
+  $('oem-pool-count').textContent=`${format(count)} turbine candidates in this location pool${$('oem-filter').value?` for ${$('oem-filter').value}`:''}. Street View coverage still needs checking.`;
+}
+function stopRoundTimer(){clearInterval(roundTimer);roundTimer=null;state.deadline=null;}
+function tickRoundTimer(){
+  if(!state.active||state.submitted||state.deadline===null)return;
+  const seconds=Math.max(0,Math.ceil((state.deadline-Date.now())/1000));
+  $('timer-value').textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+  $('round-timer').classList.toggle('urgent',seconds<=20);
+  if(seconds<=20&&$('timer-warning').hidden){$('timer-warning').innerHTML='Time is running out! <strong id="warning-seconds" role="timer" aria-live="off">20</strong> seconds left. Lock in your guesses.';$('timer-warning').hidden=false;}
+  if($('warning-seconds'))$('warning-seconds').textContent=seconds;
+  if(seconds===0&&!state.busy)submitGuess({preventDefault(){}},true);
+}
+function startRoundTimer(){stopRoundTimer();state.deadline=Date.now()+state.roundSeconds*1000;$('round-timer').hidden=false;tickRoundTimer();roundTimer=setInterval(tickRoundTimer,250);}
+function progressEntry(){return {playerId:state.playerId,team:state.team,seed:state.seed,mode:state.mode,pack:state.packKey,rounds:state.rounds.length,completedRounds:state.results.length,currentRound:state.submitted||!state.active?null:state.index+1,revision:++state.revision,location:state.results.reduce((s,r)=>s+r.score.location,0),knowledge:state.results.reduce((s,r)=>s+r.score.knowledge,0),date:new Date().toISOString()};}
+function publishProgress(entry=progressEntry()){
+  const room=state.room;if(!room)return Promise.resolve();
+  scoreQueue=scoreQueue.catch(()=>{}).then(()=>sessions.saveScore(room,entry));
+  scoreQueue.catch(error=>toast(`Shared score update failed: ${error.message}. The next update will retry your total.`));
+  return scoreQueue;
+}
+function scoreboardUrl(){const url=new URL('scoreboard.html',location.href);const code=state.room?.code||$('seed').value.trim().toUpperCase();if(code)url.searchParams.set('game',code);return url.href;}
 function current(){return state.rounds[state.index]?.turbine;}
 function recentLocations(){return [...readStorage('tg-played',[]),...readStorage('tg-rejected',[])];}
 function rememberLocations(key,turbines){const previous=readStorage(key,[]);const incoming=turbines.map(t=>({id:t.id,lat:t.lat,lng:t.lng,siteKey:t.siteKey}));saveStorage(key,[...previous.filter(t=>!incoming.some(n=>n.id===t.id)),...incoming].slice(-150));}
@@ -57,7 +82,9 @@ async function startGame(mode, joinOnly=false){
   if(state.active&&!state.submitted&&!confirm('Start a new game and discard this unfinished game?'))return;
   let code=$('seed').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g,'').slice(0,40);
   const routeSeed=randomId();
-  const scope=$('pool').value;
+  const scope=$('pool').value, oemFilter=$('oem-filter').value, roundSeconds=Number($('round-minutes').value)*60;
+  if(!joinOnly&&(!Number.isInteger(roundSeconds)||roundSeconds<30||roundSeconds>1800))return toast('Set a round time between 0.5 and 30 minutes in Host setup.');
+  if(!joinOnly&&state.turbines.filter(t=>matchesScope(t,scope)&&matchesOem(t,oemFilter)).length<5)return toast('This OEM and location pool has fewer than five turbines. Choose another manufacturer or a wider location pool.');
   if(scope==='international'&&!state.turbines.some(t=>t.countryCode!=='DK'))return toast('International data is quarantined pending independent verification. Please use Denmark.');
   let room=null, rounds;
   setBusy(true);
@@ -70,58 +97,70 @@ async function startGame(mode, joinOnly=false){
       if(!room){
         // Every new game is reviewed before its route is shared with players.
         const saved=readStorage('tg-pack',[]);if(saved.length)state.pack=validatePack({version:1,rounds:saved},new Set(state.byId.keys()));
-        const prepared=$('use-pack').checked?seededShuffle(state.pack.filter(scene=>matchesScope(state.byId.get(scene.turbineId),scope)),routeSeed).slice(0,5):[];
-        const scenes=prepared.length===5?prepared:await generateScenes(routeSeed,prepared,scope);
-        const approved=await reviewScenes(code,scenes,scope);
+        const prepared=$('use-pack').checked?seededShuffle(state.pack.filter(scene=>matchesScope(state.byId.get(scene.turbineId),scope)&&matchesOem(state.byId.get(scene.turbineId),oemFilter)),routeSeed).slice(0,5):[];
+        const scenes=prepared.length===5?prepared:await generateScenes(routeSeed,prepared,scope,oemFilter);
+        const approved=await reviewScenes(code,scenes,scope,oemFilter);
         if(!approved){showMessage('Game preparation cancelled. Choose New game when you are ready to check the locations.');return;}
-        room=await sessions.createRoom(code,approved,scope);
+        room=await sessions.createRoom(code,approved,scope,{roundSeconds,oemFilter});
       }
       if(room.rounds.some(scene=>!state.byId.has(scene.turbineId)))throw new Error('This game contains unverified international data. The host must create a new Denmark game.');
       const scenes=validatePack(room,new Set(state.byId.keys()));
       rounds=scenes.map(scene=>({scene,turbine:state.byId.get(scene.turbineId)}));
-    }else{code=newGameCode();rounds=candidateOrder(state.turbines,routeSeed,{scope,recent:recentLocations()}).slice(0,5).map(turbine=>({turbine}));}
-    state.viewToken++;state.mode=mode;state.seed=code;state.team=$('team').value.trim()||'Anonymous wind nerds';state.room=room;
+    }else{code=newGameCode();rounds=candidateOrder(state.turbines,routeSeed,{scope,oem:oemFilter,recent:recentLocations()}).slice(0,5).map(turbine=>({turbine}));}
+    stopRoundTimer();state.revision=0;state.viewToken++;state.mode=mode;state.seed=code;state.team=$('team').value.trim()||'Anonymous wind nerds';state.room=room;
     state.packKey=room?.id||'register-2025-01';state.rounds=rounds;state.index=0;state.results=[];state.active=true;state.submitted=false;
-    state.scope=room?.scope||scope;
+    state.scope=room?.scope||scope;state.oemFilter=room?.oemFilter??oemFilter;state.roundSeconds=room?.roundSeconds??roundSeconds;
+    $('oem-filter').value=state.oemFilter;$('round-minutes').value=state.roundSeconds/60;
+    $('oem-filter').disabled=$('round-minutes').disabled=true;
     rememberLocations('tg-played',rounds.map(r=>r.turbine));
     $('seed').value=code;$('pool').value=state.scope;$('pool').disabled=$('seed').disabled=$('team').disabled=true;
     $('session-banner').hidden=!room;
-    $('session-status').textContent=room?`Game ${code} · ${rounds.length} shared scenes · each team plays at its own pace${sessions.server?'':' · same-browser mode; use the Python server for separate devices'}`:'';
+    $('session-status').textContent=room?`Game ${code} · ${rounds.length} shared scenes · ${state.roundSeconds/60} min per round${state.oemFilter?` - ${state.oemFilter} only`:''} - each team plays at its own pace${sessions.server?'':' · same-browser mode; use the Python server for separate devices'}`:'';
     updateScores();await loadRound();
   }catch(error){toast(error.message);if(!state.active)showMessage(error.message);}finally{setBusy(false);}
 }
 async function loadRound(){
-  state.submitted=false;state.guess=null;clearMap();$('guess-form').reset();setFieldsDisabled(false);$('result').hidden=true;$('skip-scene').hidden=true;$('submit-guess').disabled=true;
+  stopRoundTimer();$('round-timer').hidden=true;$('timer-warning').hidden=true;
+  state.submitted=false;state.guess=null;publishProgress();clearMap();$('guess-form').reset();setFieldsDisabled(false);$('result').hidden=true;$('skip-scene').hidden=true;$('submit-guess').disabled=true;
   $('round-label').textContent=`Round ${state.index+1} of ${state.rounds.length}`;$('mode-label').textContent=state.mode==='practice'?'Illustrated practice · real register data':`Street View · ${state.team}`;
   $('scene-tag').textContent=`${state.scope==='DK'?'DK':'WORLD'} / ${String(state.index+1).padStart(2,'0')}`;
   updateDots();
   const t=current();
-  if(state.mode==='practice'){setDemo(t,state.index);$('submit-guess').disabled=false;}
-  else{const ok=await showStreet(state.rounds[state.index].scene);if(ok&&state.active&&!state.submitted)$('submit-guess').disabled=false;else if(!ok)$('skip-scene').hidden=false;}
+  if(state.mode==='practice'){setDemo(t,state.index);$('submit-guess').disabled=false;startRoundTimer();}
+  else{const ok=await showStreet(state.rounds[state.index].scene);if(ok&&state.active&&!state.submitted){$('submit-guess').disabled=false;startRoundTimer();}else if(!ok)$('skip-scene').hidden=false;}
 }
 function revealMap(t){if(!map)return;resultLayers.push(L.marker([t.lat,t.lng],{icon:L.divIcon({className:'answer-pin',iconSize:[19,19],iconAnchor:[9,9]})}).addTo(map).bindTooltip('Actual turbine',{direction:'top'}));if(state.guess){resultLayers.push(L.polyline([[state.guess.lat,state.guess.lng],[t.lat,t.lng]],{color:'#dc8053',weight:2,dashArray:'6 6'}).addTo(map));map.fitBounds([[state.guess.lat,state.guess.lng],[t.lat,t.lng]],{padding:[35,35],maxZoom:13});}else map.setView([t.lat,t.lng],12);}
-function submitGuess(event){
+function submitGuess(event,timedOut=false){
   event.preventDefault();if(!state.active||state.submitted||state.busy)return;
   const t=current(),guess={position:state.guess,oem:$('oem').value,power:$('power').value,rotor:$('rotor').value};
-  state.submitted=true;const score=scoreRound(t,guess);state.results.push({turbineId:t.id,score,guess});setFieldsDisabled(true);$('submit-guess').disabled=true;revealMap(t);updateScores();updateDots();
+  timedOut=timedOut||(state.deadline!==null&&Date.now()>=state.deadline);stopRoundTimer();
+  $('timer-warning').hidden=!timedOut;if(timedOut){$('timer-warning').textContent='Time is up. Your current answers have been submitted.';$('timer-value').textContent='0:00';}
+  state.submitted=true;const score=scoreRound(t,guess,state.scope);state.results.push({turbineId:t.id,score,guess});setFieldsDisabled(true);$('submit-guess').disabled=true;revealMap(t);updateScores();updateDots();
   saveRoundHistory(t,guess,score);
   const final=state.index===state.rounds.length-1;
   $('result').innerHTML=`<div class="result-top"><div><p class="eyebrow">${final?'GAME COMPLETE':'THE REVEAL'} · ROUND ${state.index+1}</p><h2>${escape(t.oem)}</h2><p>${escape(locationLabel(t))} · ${score.distance===null?'No map pin placed':`${score.distance<1?`${Math.round(score.distance*1000)} m`:`${score.distance.toFixed(1)} km`} from your guess`} · <b>${format(score.total)} / 10,000 pts</b></p></div><button class="dark-button" id="next-round">${final?'Play again':'Next turbine'} ↗</button></div><div class="result-breakdown">${[['OEM',t.oem,guess.oem,score.parts.oem,2000],['Rated power',`${format(t.powerKw)} kW`,guess.power?`${guess.power} kW`:'',score.parts.power,1500],['Rotor diameter',`${t.rotorDiameterM.toLocaleString('en-GB')} m`,guess.rotor?`${guess.rotor} m`:'',score.parts.rotor,1500]].map(([label,answer,g,points,max])=>`<div>${escape(label)}<strong>${escape(answer)}</strong><small>Your guess: ${escape(g||'—')}</small><small>${format(points)} / ${format(max)} pts</small></div>`).join('')}</div><p class="field-note">${escape(sourceNote(t))}${state.sources[t.sourceKey]?` <a href="${escape(state.sources[t.sourceKey].url)}" target="_blank" rel="noreferrer">Source</a>`:''}</p>`;
   $('result').hidden=false;$('next-round').onclick=()=>{if(final)startGame(state.mode);else{state.index++;loadRound();$('viewer').scrollIntoView({behavior:'smooth',block:'center'});}};
-  if(final){state.active=false;$('pool').disabled=$('seed').disabled=$('team').disabled=false;saveFinishedGame();}
+  if(final){state.active=false;$('pool').disabled=$('seed').disabled=$('team').disabled=$('oem-filter').disabled=$('round-minutes').disabled=false;saveFinishedGame();}
+  if(!final)publishProgress();
   $('result').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 async function saveFinishedGame(){
-  const entry={playerId:state.playerId,team:state.team,seed:state.seed,mode:state.mode,pack:state.packKey,rounds:state.rounds.length,location:state.results.reduce((s,r)=>s+r.score.location,0),knowledge:state.results.reduce((s,r)=>s+r.score.knowledge,0),date:new Date().toISOString()};
+  const entry=progressEntry();
   const entries=readStorage('tg-scores',[]);entries.push(entry);saveStorage('tg-scores',entries.slice(-100));
-  try{if(state.room)await sessions.saveScore(state.room,entry);toast(`Game complete. ${state.team} added to ${state.room?'the game':'this device’s'} leaderboard.`);}catch(error){toast(`Score saved on this device, but shared leaderboard failed: ${error.message}`);}
+  try{if(state.room)await publishProgress(entry);toast(`Game complete. ${state.team} added to ${state.room?'the game':'this device’s'} leaderboard.`);}catch(error){toast(`Score saved on this device, but shared leaderboard failed: ${error.message}`);}
 }
-async function showLeaderboard(){
+async function refreshLeaderboard(){
+  if(leaderboardLoading)return;leaderboardLoading=true;
+  try{const room=state.room?await sessions.getRoom(state.room.code):null;
+    if(state.room&&!room)throw new Error('Game not found. The server may have restarted.');
+    $('leaderboard-content').innerHTML=renderLeaderboard(state.room?room.scores||[]:readStorage('tg-scores',[]));
+    $('leaderboard-status').textContent=`${state.room?`Game ${state.room.code} - live scores`:'Scores on this device'} - updated ${new Date().toLocaleTimeString()}`;
+  }catch(error){$('leaderboard-status').textContent=`Could not refresh scores: ${error.message}. Retrying...`;}finally{leaderboardLoading=false;}
+}
+function showLeaderboard(){
   if(!$('leaderboard-dialog').open)$('leaderboard-dialog').showModal();
-  $('leaderboard-content').textContent='Loading scores…';
-  try{const room=state.room?await sessions.getRoom(state.room.code):null;const entries=(state.room?room?.scores||[]:readStorage('tg-scores',[])).sort((a,b)=>(b.location+b.knowledge)-(a.location+a.knowledge));
-    $('leaderboard-content').innerHTML=entries.length?`<table><thead><tr><th>TEAM / GAME</th><th>LOCATION</th><th>KNOWLEDGE</th><th>TOTAL</th></tr></thead><tbody>${entries.map(e=>`<tr><td>${escape(e.team)}<small>${escape(e.seed)} · ${e.mode==='practice'?'Practice':'Street View'} · ${e.rounds} rounds</small></td><td>${format(e.location)}</td><td>${format(e.knowledge)}</td><td><b>${format(e.location+e.knowledge)}</b></td></tr>`).join('')}</tbody></table>`:'<p>No finished teams yet. Complete the game to claim the first spot.</p>';
-  }catch(error){$('leaderboard-content').textContent=error.message;}
+  $('open-live-scores').href=scoreboardUrl();refreshLeaderboard();
+  clearInterval(leaderboardTimer);leaderboardTimer=setInterval(refreshLeaderboard,2000);
 }
 function download(name,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function connectGoogle(){
@@ -177,9 +216,9 @@ async function sceneNear(t){
   const position={lat:data.location.latLng.lat(),lng:data.location.latLng.lng()};
   return {turbineId:t.id,panoId:data.location.pano,panoLat:position.lat,panoLng:position.lng,heading:bearing(position,t),pitch:5,zoom:1,checked:false};
 }
-async function generateScenes(code,prepared=[],scope='world'){
+async function generateScenes(code,prepared=[],scope='world',oem=''){
   const scenes=[...prepared],chosen=prepared.map(scene=>state.byId.get(scene.turbineId));
-  for(const t of candidateOrder(state.turbines,code,{scope,recent:recentLocations()}).slice(0,160)){
+  for(const t of candidateOrder(state.turbines,code,{scope,oem,recent:recentLocations()}).slice(0,160)){
     if(chosen.some(other=>(other.siteKey&&other.siteKey===t.siteKey)||distanceKm(other,t)<5))continue;
     showMessage(`Finding Street View locations… ${scenes.length} of 5 ready. This happens once for the whole game.`);
     try{scenes.push(await sceneNear(t));chosen.push(t);if(scenes.length===5)break;}
@@ -188,9 +227,9 @@ async function generateScenes(code,prepared=[],scope='world'){
   if(scenes.length<5)throw new Error('Could not find five nearby Street View locations. Try another game code or prepare checked scenes in Host setup.');
   return scenes;
 }
-function reviewScenes(code,scenes,scope){
+function reviewScenes(code,scenes,scope,oem=''){
   return new Promise(resolve=>{
-    review={code,scope,scenes:scenes.map(scene=>({...scene,checked:false})),index:0,rejected:new Set(),replacements:0,loading:false,ready:false,resolve};
+    review={code,scope,oem,scenes:scenes.map(scene=>({...scene,checked:false})),index:0,rejected:new Set(),replacements:0,loading:false,ready:false,resolve};
     $('review-dialog').showModal();
     renderReviewScene();
   });
@@ -237,7 +276,7 @@ async function replaceReviewScene(){
   draft.rejected.add(draft.scenes[draft.index].turbineId);
   rememberLocations('tg-rejected',[state.byId.get(draft.scenes[draft.index].turbineId)]);
   const other=draft.scenes.filter((_,i)=>i!==draft.index).map(scene=>state.byId.get(scene.turbineId));
-  const candidates=candidateOrder(state.turbines,`${randomId()}:replacement:${++draft.replacements}`,{scope:draft.scope,recent:recentLocations()});
+  const candidates=candidateOrder(state.turbines,`${randomId()}:replacement:${++draft.replacements}`,{scope:draft.scope,oem:draft.oem,recent:recentLocations()});
   $('review-status').textContent='Finding a different turbine with Street View coverage…';
   try{
     let found=null,attempts=0;
@@ -272,7 +311,7 @@ async function findCandidate(){
   if(state.hostBusy)return;state.candidate=null;setHostBusy(true);$('host-status').textContent='Searching nearby outdoor Street View coverage…';
   try{
     const id=$('candidate-id').value.trim();if(id&&!state.byId.has(id))throw new Error('That GSRN is not in the playable register.');
-    const options=id?[state.byId.get(id)]:candidateOrder(state.turbines.filter(t=>!state.pack.some(r=>r.turbineId===t.id)),randomId(),{scope:$('pool').value,recent:recentLocations()}).slice(0,25);
+    const options=id?[state.byId.get(id)]:candidateOrder(state.turbines.filter(t=>!state.pack.some(r=>r.turbineId===t.id)),randomId(),{scope:$('pool').value,oem:$('oem-filter').value,recent:recentLocations()}).slice(0,25);
     let found;
     for(const t of options){try{found={t,camera:await sceneNear(t)};break;}catch(error){if(error.message!=='ZERO_RESULTS')throw new Error(`Google Street View search failed (${error.message}). Check your key and API access.`);}}
     if(!found)throw new Error('No nearby outdoor imagery found. Try another turbine.');
@@ -306,6 +345,9 @@ async function boot(){
     $('data-quality-note').hidden=false;
     $('credits-attribution').textContent=ventodyne.attribution;
     $('oem-options').replaceChildren(...[...new Set(state.turbines.map(t=>t.oem))].sort().map(oem=>{const option=document.createElement('option');option.value=oem;return option;}));
+    const brands=new Map();for(const t of state.turbines){const key=normalizeOem(t.oem),label=brands.get(key);if(!label||t.oem.length<label.length)brands.set(key,t.oem);}
+    $('oem-filter').append(...[...brands.values()].sort((a,b)=>a.localeCompare(b)).map(oem=>{const option=document.createElement('option');option.value=oem;option.textContent=oem;return option;}));
+    updateOemCount();
     const saved=readStorage('tg-pack',[]);if(saved.length){try{const eligible=saved.filter(scene=>state.byId.has(scene.turbineId));state.pack=eligible.length?validatePack({version:1,rounds:eligible},new Set(state.byId.keys())):[];if(eligible.length!==saved.length){saveStorage('tg-pack',state.pack);toast('Unverified international scenes have been removed from the saved pack.');}}catch{toast('Saved pack could not be read. Import a valid pack in Host setup.');}}
     setDemo(data.turbines.find(t=>t.oem==='Vestas'&&t.rotorDiameterM>=80)||data.turbines[0]);updatePack();
     $('view-mode').textContent='READY TO PLAY';
@@ -321,9 +363,13 @@ async function boot(){
   setBusy(false);
 }
 $('practice-button').onclick=()=>startGame('practice');$('street-button').onclick=()=>startGame('street');$('join-button').onclick=()=>startGame('street',true);$('guess-form').onsubmit=submitGuess;
-$('pool').onchange=()=>{if(!state.active){state.scope=$('pool').value;resetMapView();}};
+$('pool').onchange=()=>{if(!state.active){state.scope=$('pool').value;resetMapView();updateOemCount();}};
 $('host-button').onclick=()=>$('host-dialog').showModal();$('help-button').onclick=()=>$('help-dialog').showModal();$('leaderboard-button').onclick=showLeaderboard;
 $('history-button').onclick=showRoundHistory;
+$('oem-filter').onchange=updateOemCount;
+$('host-live-scores').onclick=()=>window.open(scoreboardUrl(),'_blank','noopener');
+$('leaderboard-dialog').addEventListener('close',()=>clearInterval(leaderboardTimer));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)tickRoundTimer();});
 $('credits-button').onclick=()=>$('credits-dialog').showModal();
 $('export-history').onclick=()=>download('turbine-guessr-round-history.json',readStorage('tg-round-history',[]));
 document.querySelectorAll('.close-dialog').forEach(b=>b.onclick=()=>b.closest('dialog').close());

@@ -42,11 +42,11 @@ export class GameSessions {
     if (!this.server) return this.readRooms()[code]||null;
     try {return await this.request(`./api/rooms/${encodeURIComponent(code)}`);} catch(error) {if(error.status===404)return null;throw error;}
   }
-  async createRoom(code, rounds, scope='world') {
+  async createRoom(code, rounds, scope='world', {roundSeconds=180,oemFilter=''}={}) {
     if(rounds.some(scene=>scene.checked!==true))throw new Error('The host must approve every location before starting the game.');
-    if (this.server) return this.request('./api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,rounds,scope})});
+    if (this.server) return this.request('./api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,rounds,scope,roundSeconds,oemFilter})});
     const rooms=this.readRooms();
-    if (!rooms[code]) {rooms[code]={version:1,code,id:randomId(),scope,rounds,scores:[]};localStorage.setItem('tg-rooms',JSON.stringify(rooms));}
+    if (!rooms[code]) {rooms[code]={version:1,code,id:randomId(),scope,roundSeconds,oemFilter,rounds,scores:[]};localStorage.setItem('tg-rooms',JSON.stringify(rooms));}
     return rooms[code];
   }
   async saveScore(room, score) {
