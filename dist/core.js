@@ -40,12 +40,21 @@ export function numericScore(guess, actual) {
   const error = Math.abs(n-actual)/actual;
   return Math.round(1500*Math.max(0, 1-error/0.5));
 }
+export function powerScore(guess, actual) {
+  if (guess === '' || guess === null || guess === undefined) return 0;
+  const n = Number(guess);
+  if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(actual) || actual <= 0) return 0;
+  // Equal proportional over- and underestimates earn equal credit:
+  // double/half earns 750; four times/one quarter or further earns zero.
+  const error = Math.abs(Math.log(n)-Math.log(actual))/Math.log(4);
+  return Math.round(1500*Math.max(0, 1-error));
+}
 export function scoreRound(turbine, guess, scope='DK') {
   const distance = guess.position ? distanceKm(guess.position, turbine) : null;
   const location = locationScore(distance,scope);
   const parts = {
     oem: oemScore(guess.oem,turbine.oem),
-    power: numericScore(guess.power, turbine.powerKw),
+    power: powerScore(guess.power, turbine.powerKw),
     rotor: numericScore(guess.rotor, turbine.rotorDiameterM)
   };
   const knowledge = Object.values(parts).reduce((sum,n)=>sum+n,0);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {scoreRound,numericScore,distanceKm,bearing,seededShuffle,validatePack,candidateOrder,locationLabel,oemScore,normalizeOem,locationScore,matchesOem} from '../dist/core.js';
+import {scoreRound,numericScore,powerScore,distanceKm,bearing,seededShuffle,validatePack,candidateOrder,locationLabel,oemScore,normalizeOem,locationScore,matchesOem} from '../dist/core.js';
 import {renderLeaderboard} from '../dist/leaderboard.js';
 
 const turbine={id:'one',oem:'Vestas',model:'V 90-2.0 MW',powerKw:2000,rotorDiameterM:90,lat:56,lng:10};
@@ -13,9 +13,20 @@ test('missing answers cannot accidentally earn points',()=>{
   const result=scoreRound(turbine,{});assert.equal(result.total,0);assert.equal(result.distance,null);
   for(const n of ['',null,undefined,0,-100,Infinity,'nonsense'])assert.equal(numericScore(n,2000),0);
 });
-test('numeric partial credit decreases to zero at 50 percent error',()=>{
+test('rotor partial credit decreases to zero at 50 percent error',()=>{
   assert.equal(numericScore(2000,2000),1500);assert.equal(numericScore(2500,2000),750);
   assert.equal(numericScore(3000,2000),0);assert.equal(numericScore(1000,2000),0);
+});
+test('power guesses earn proportional partial credit without a 50 percent cliff',()=>{
+  assert.equal(scoreRound({...turbine,powerKw:3000},{power:4500}).parts.power,1061);
+  assert.equal(powerScore(4500,3000),powerScore(2000,3000));
+  assert.equal(powerScore(3000,3000),1500);
+  assert.equal(powerScore(6000,3000),750);assert.equal(powerScore(1500,3000),750);
+  assert.equal(powerScore(30,3000),0);assert.equal(powerScore(30000,3000),0);
+  assert.equal(powerScore(12000,3000),0);assert.equal(powerScore(750,3000),0);
+  assert.ok(powerScore(4499,3000)>=powerScore(4500,3000));assert.ok(powerScore(4501,3000)>1000);
+  for(const n of ['',null,undefined,0,-100,Infinity,'nonsense'])assert.equal(powerScore(n,3000),0);
+  for(const actual of [0,-1,NaN,Infinity,undefined])assert.equal(powerScore(3000,actual),0);
 });
 test('rotor scoring uses the full registered diameter and ignores model and blade guesses',()=>{
   const correct=scoreRound(turbine,{oem:'Vestas',power:2000,rotor:90});
