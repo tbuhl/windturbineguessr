@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#183d35"><meta name="description" content="Find the place. Know the turbine. A Denmark-first wind turbine guessing game.">
+  <meta name="theme-color" content="#081512"><meta name="description" content="Find the place. Know the turbine. A Denmark-first wind turbine guessing game.">
   <title>Turbine Guessr — Find your bearings</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="vendor/leaflet.css"><link rel="stylesheet" href="style.css">
@@ -10,18 +10,48 @@
 </head>
 <body>
 <header class="site-header">
-  <a class="brand" href="./" aria-label="Turbine Guessr home"><img src="icon.svg" alt="" width="42" height="42"><span>TURBINE<span class="brand-light">GUESSR</span><small>FIND YOUR BEARINGS</small></span></a>
-  <nav aria-label="Main navigation"><span class="edition"><span class="live-dot"></span> DENMARK + WORLD</span><button class="text-button" id="history-button">Round history</button><button class="text-button" id="help-button">How to play</button><button class="outline-button" id="host-button">⚙ Host setup</button></nav>
+  <a class="brand" href="./" aria-label="Turbine Guessr home"><svg class="brand-mark" viewBox="0 0 64 64" width="42" height="42" aria-hidden="true"><rect width="64" height="64" rx="17" fill="#0f2a25"/><path d="m30 34-3 23h9l-2-23Z" fill="#f1eddf"/><g class="brand-rotor" fill="#f1eddf"><path d="m30 29 1-22 5-1 1 18-3 8Z"/><path d="m30 29-19 12 2 5 18-7 4-7Z"/><path d="m32 29 20 10 3-4-14-12-8 3Z"/></g><circle cx="32" cy="30" r="4" fill="#f1eddf"/><circle cx="51" cy="13" r="4" fill="#ff8a4c"/></svg><span>TURBINE<span class="brand-light">GUESSR</span><small>FIND YOUR BEARINGS</small></span></a>
+  <nav aria-label="Main navigation"><span class="edition"><span class="live-dot"></span> DENMARK + WORLD</span><button class="text-button" id="history-button">Round history</button><button class="text-button" id="help-button">How to play</button><button class="text-button" id="nav-leaderboard">Leaderboard</button><button class="outline-button" id="host-button">⚙ Host setup</button></nav>
 </header>
 <main>
-  <section class="intro"><div><p class="eyebrow">A LITTLE GEOGRAPHY. A LOT OF WIND KNOWLEDGE.</p><h1>Somewhere in the wind.</h1><p>Find the place. Name the machine. Settle it at the Christmas lunch.</p></div><div class="session"><label for="team">TEAM NAME<input id="team" maxlength="30" placeholder="The Pitch Controllers"></label><label for="seed">GAME CODE<input id="seed" maxlength="40" placeholder="Host game code"></label><label for="pool">LOCATIONS<select id="pool"><option value="world">World</option><option value="DK" selected>Denmark</option><option value="international">Outside Denmark</option></select></label></div></section>
-  <section class="game-toolbar" aria-label="Game progress"><div class="round-indicator"><span class="round-icon">↗</span><div><strong id="round-label">Ready for a spin?</strong><small id="mode-label">Start a game, or join your host's game code</small></div></div><div id="round-dots" aria-label="Round progress" class="round-dots"></div><div class="toolbar-actions"><button id="practice-button" class="small-button">Start practice</button><button id="join-button" class="outline-button">Join game</button><button id="street-button" class="dark-button">New game <span>↗</span></button></div></section>
-  <div id="round-timer" class="round-timer" role="timer" aria-label="Round time remaining" aria-live="off" hidden><span>TIME LEFT</span><strong id="timer-value">3:00</strong><p id="timer-warning" class="timer-warning" role="alert" hidden></p></div>
-  <div class="game-grid">
-    <section class="view-card" aria-label="Turbine panorama"><div class="view-top"><span><span class="live-dot"></span> <b id="view-mode">PRACTICE PREVIEW</b></span><span>⌖ FIXED POSITION</span></div><div id="viewer" tabindex="0" role="region" aria-label="Panorama: drag to pan, use plus and minus to zoom"><div id="scene" class="scene"></div><div id="pano" hidden></div><div class="scene-grain"></div><div class="view-badge" id="practice-badge">ILLUSTRATION · NOT SITE PHOTOGRAPHY</div><div class="target-label" id="target-label">↑ YOUR TARGET</div><div class="view-caption" id="view-caption"><span class="look-icon">↔</span><div><strong>Take a good look around.</strong><small>Drag to pan · scroll to zoom · no moving</small></div></div><div class="zoom-controls"><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="reset-view" aria-label="Reset view">⤾</button></div><div class="compass" id="compass" aria-label="Camera heading"><span>N</span><b>↑</b></div><div class="viewer-message" id="viewer-message" hidden></div></div><div class="view-footer"><span id="scene-note">A practice landscape, using a real turbine's specifications.</span><button id="skip-scene" class="text-button" hidden>Skip unavailable round (0 pts)</button><span id="scene-tag" class="pill">WORLD / 01</span></div></section>
-    <aside class="guess-card"><div class="card-heading"><span class="step">01</span><div><h2>Where in the world?</h2><p>Drop a pin where you think the turbine stands.</p></div><span class="points-tag">5,000 pts</span></div><div id="map" role="region" aria-label="Guess map: click to place a pin"></div><p class="map-hint" id="map-hint">⌖ Click the map to place your guess</p><div class="knowledge-heading card-heading"><span class="step">02</span><div><h2>Know your turbine?</h2><p>Trust your inner wind nerd.</p></div><span class="points-tag">5,000 pts</span></div><form id="guess-form"><div class="fields turbine-fields"><label>MANUFACTURER / OEM<input id="oem" list="oem-options" placeholder="e.g. Vestas" autocomplete="off"><datalist id="oem-options"></datalist></label><label>RATED POWER <span>kW</span><input id="power" type="number" min="0.1" step="any" placeholder="2,000"></label><label>ROTOR DIAMETER <span>m</span><input id="rotor" type="number" min="0.1" step="any" placeholder="90"></label></div><p class="field-note">OEM: 2,000 pts. Rated power and rotor diameter: up to 1,500 pts each.</p><button type="submit" id="submit-guess" class="submit-button" disabled>Lock in your guess <span>↗</span></button><p class="guess-footnote">Up to 10,000 points per round. Every nerd has a chance.</p></form></aside>
-  </div>
-  <section id="result" class="result-card" hidden aria-live="polite"></section>
+  <div class="timer-rail"><div id="round-timer" class="round-timer" role="timer" aria-label="Round time remaining" aria-live="off" hidden><span>TIME LEFT</span><strong id="timer-value">3:00</strong><p id="timer-warning" class="timer-warning" role="alert" hidden></p></div></div>
+  <section class="stage lobby-open" id="stage" aria-label="Game">
+    <div id="viewer" tabindex="0" role="region" aria-label="Panorama: drag to pan, use plus and minus to zoom"><div id="scene" class="scene"></div><div id="pano" hidden></div><div class="scene-grain"></div><div class="view-badge" id="practice-badge">ILLUSTRATION · NOT SITE PHOTOGRAPHY</div><div class="target-label" id="target-label">↑ YOUR TARGET</div><div class="view-caption" id="view-caption"><span class="look-icon">↔</span><div><strong>Take a good look around.</strong><small>Drag to pan · scroll to zoom · no moving</small></div></div><div class="zoom-controls"><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="reset-view" aria-label="Reset view">⤾</button></div><div class="compass" id="compass" aria-label="Camera heading"><span>N</span><b>↑</b></div><div class="viewer-message" id="viewer-message" hidden></div></div>
+    <div class="urgent-vignette" aria-hidden="true"></div>
+    <div id="round-splash" class="round-splash" aria-hidden="true"></div>
+    <div class="hud" aria-label="Game progress">
+      <div class="hud-chip round-indicator"><span class="round-icon">↗</span><div><strong id="round-label">Ready for a spin?</strong><small id="mode-label">Start a game, or join your host's game code</small></div><div id="round-dots" aria-label="Round progress" class="round-dots"></div></div>
+      <div class="hud-chip hud-score"><div><small>TOTAL</small><strong id="hud-score">0</strong></div><button id="menu-button" class="hud-button" aria-label="Open the game menu">☰ Menu</button></div>
+    </div>
+    <button id="skip-scene" class="outline-button skip-scene" hidden>Skip unavailable round (0 pts)</button>
+    <aside class="guess-console" id="guess-console" data-size="2" aria-label="Your guess">
+      <div class="console-bar"><span class="console-title"><span class="step">01</span><b>Where in the world?</b><em class="points-tag">5,000 pts</em></span><span class="mini-status" id="mini-status" aria-hidden="true"></span><span class="console-tools"><button type="button" id="map-smaller" aria-label="Smaller map" title="Smaller map">−</button><button type="button" id="map-larger" aria-label="Larger map" title="Larger map">+</button><button type="button" id="map-pin" aria-pressed="false" aria-label="Keep the map open" title="Keep the map open"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M9 3h6l-1 6 4 4v2h-5v6l-1 1-1-1v-6H6v-2l4-4Z" fill="currentColor"/></svg></button></span></div>
+      <div class="map-wrap" id="map-wrap"><div id="map" role="region" aria-label="Guess map: click to place a pin"></div><span class="missing-flag">NO PIN YET</span></div>
+      <p class="map-hint" id="map-hint">⌖ Click the map to place your guess</p>
+      <form id="guess-form" novalidate>
+        <div class="console-bar"><span class="console-title"><span class="step">02</span><b>Know your turbine?</b><em class="points-tag">5,000 pts</em></span></div>
+        <div class="fields turbine-fields"><label>MANUFACTURER / OEM<input id="oem" list="oem-options" placeholder="e.g. Vestas" autocomplete="off"><datalist id="oem-options"></datalist></label><label>POWER <span>kW</span><input id="power" type="number" min="0.1" step="any" placeholder="2,000"></label><label>ROTOR <span>m</span><input id="rotor" type="number" min="0.1" step="any" placeholder="90"></label></div>
+        <p class="field-note">OEM: 2,000 pts. Rated power and rotor diameter: up to 1,500 pts each.</p>
+        <p id="answer-status" class="answer-status" role="status" hidden></p>
+        <button type="submit" id="submit-guess" class="submit-button" disabled><span id="submit-label">Lock in your guess</span><span id="answer-count" class="answer-count">0 / 4</span></button>
+      </form>
+      <section id="result" class="result-card" hidden aria-live="polite"></section>
+    </aside>
+    <section class="lobby" id="lobby" aria-label="Game lobby">
+      <div class="lobby-card">
+        <button id="lobby-close" class="close-dialog" aria-label="Back to the game">×</button>
+        <p class="eyebrow">A LITTLE GEOGRAPHY. A LOT OF WIND KNOWLEDGE.</p>
+        <h1>Somewhere in the wind.</h1>
+        <p class="lobby-tagline">Find the place. Name the machine. Settle it at the Christmas lunch.</p>
+        <div class="session"><label for="team">TEAM NAME<input id="team" maxlength="30" placeholder="The Pitch Controllers"></label><label for="seed">GAME CODE<input id="seed" maxlength="40" placeholder="Host game code"></label><label for="pool">LOCATIONS<select id="pool"><option value="world">World</option><option value="DK" selected>Denmark</option><option value="international">Outside Denmark</option></select></label></div>
+        <div class="toolbar-actions"><button id="join-button" class="outline-button">Join game</button><button id="street-button" class="dark-button">New game <span>↗</span></button></div>
+        <button id="practice-button" class="small-button">or warm up with a practice round →</button>
+        <p id="lobby-status" class="lobby-status" role="status"></p>
+      </div>
+    </section>
+    <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
+  </section>
+  <div class="view-footer"><span class="view-mode-tag"><span class="live-dot"></span> <b id="view-mode">PRACTICE PREVIEW</b></span><span id="scene-note">A practice landscape, using a real turbine's specifications.</span><span id="scene-tag" class="pill">WORLD / 01</span></div>
   <section class="stats-strip" aria-label="Game scores"><div><span class="stat-symbol">⌖</span><div><small>LOCATION SCORE</small><strong id="location-score">0 <em>pts</em></strong></div></div><div><span class="stat-symbol">✳</span><div><small>TURBINE KNOWLEDGE</small><strong id="knowledge-score">0 <em>pts</em></strong></div></div><div><span class="stat-symbol">⚑</span><div><small>TOTAL SCORE</small><strong id="total-score">0 <em>pts</em></strong></div></div><div class="leaderboard-trigger"><button id="leaderboard-button" class="text-button">The lunch leaderboard <span>↗</span></button><small>Live scores after every round.</small></div></section>
   <footer><span>A game for people who look up when everyone else looks ahead.</span><button id="credits-button" class="text-button">TurbineMap / ventodyne data &amp; credits</button><span id="data-summary">OFFICIAL TURBINE CATALOGUES</span></footer>
 </main>

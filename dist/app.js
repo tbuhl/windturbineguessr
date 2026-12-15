@@ -7,15 +7,53 @@ import {renderLeaderboard} from './leaderboard.js';
 const $ = id => document.getElementById(id);
 const escape = v => String(v ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const format = n => Math.round(n).toLocaleString('en-GB');
-const state = {turbines:[], byId:new Map(), sources:{}, scope:'DK', oemFilter:'', roundSeconds:180, deadline:null, revision:0, pack:[], active:false, mode:'practice', rounds:[], index:0, results:[], guess:null, submitted:false, google:false, candidate:null, busy:false, hostBusy:false, viewToken:0, packKey:'', seed:'', team:'', room:null, playerId:randomId()};
+const state = {turbines:[], byId:new Map(), sources:{}, scope:'DK', oemFilter:'', roundSeconds:180, deadline:null, revision:0, pack:[], active:false, mode:'practice', rounds:[], index:0, results:[], guess:null, submitted:false, google:false, candidate:null, busy:false, hostBusy:false, viewToken:0, packKey:'', seed:'', team:'', room:null, playerId:randomId(), confirmMissing:false};
 const sessions = new GameSessions();
 let map, guessMarker, resultLayers=[], reviewMap, reviewMapLayers=[], panorama, hostPanorama, reviewPanorama, reviewLockedPano=null, review=null, hostLockedPano=null, lockedPano=null, googlePromise, toastTimer, roundTimer, leaderboardTimer, leaderboardLoading=false;
 let scoreQueue=Promise.resolve();
 let panX=0, panY=0, demoZoom=1, drag=null;
+let revealFit=null, consolePinned=false, collapseTimer, swallowClick=false;
+const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const turbineIcon='<svg viewBox="0 0 40 52" width="40" height="52"><path d="M18.6 14 16.5 50h7L21.4 14Z" fill="#fff" stroke="#183d35" stroke-width="1.5"/><g class="rotor" fill="#fff" stroke="#183d35" stroke-width="1.5" stroke-linejoin="round">'+[0,120,240].map(a=>`<path transform="rotate(${a} 20 14)" d="M20 14 17.8 1h4.4Z"/>`).join('')+'</g><circle cx="20" cy="14" r="3.2" fill="#ff8a4c" stroke="#183d35"/></svg>';
+// Each answer: key, label for warnings, whether it is filled, and the box to outline.
+const answers=[['pin','map pin',()=>!!state.guess,()=>$('map-wrap')],['oem','OEM',()=>!!$('oem').value.trim(),()=>$('oem').closest('label')],['power','rated power',()=>Number($('power').value)>0,()=>$('power').closest('label')],['rotor','rotor diameter',()=>Number($('rotor').value)>0,()=>$('rotor').closest('label')]];
+function missingAnswers(){return answers.filter(answer=>!answer[2]());}
+function updateAnswerState(nudge=false){
+  const live=state.active&&!state.submitted,missing=missingAnswers();
+  for(const [,,done,box] of answers){const el=box(),filled=done();el.classList.toggle('missing',live&&!filled);el.classList.toggle('answered',live&&filled);el.classList.remove('nudge');if(nudge&&!filled){void el.offsetWidth;el.classList.add('nudge');}}
+  if(!missing.length)state.confirmMissing=false;
+  $('answer-count').textContent=`${answers.length-missing.length} / ${answers.length}`;
+  $('mini-status').innerHTML=`<span>⌖ ${missing.length?`${missing.length} unanswered`:'Ready to lock in'}</span><em>${answers.length-missing.length} / ${answers.length}</em>`;$('mini-status').classList.toggle('missing',missing.length>0);
+  $('answer-status').hidden=!live;$('answer-status').classList.toggle('complete',!missing.length);
+  $('answer-status').textContent=missing.length?`Not answered: ${missing.map(answer=>answer[1]).join(' · ')}`:'All four answered. Lock it in!';
+  $('submit-guess').classList.toggle('confirm',live&&state.confirmMissing);
+  $('submit-label').textContent=live&&state.confirmMissing?`Submit anyway · ${missing.length} unanswered`:'Lock in your guess';
+}
+function countTo(el,to,html=format,ms=900){
+  const from=Number(el.dataset.value||0);el.dataset.value=to;
+  if(from===to||calm()){el.innerHTML=html(to);return;}
+  const start=performance.now();
+  const step=now=>{if(Number(el.dataset.value)!==to)return;const p=Math.min(1,Math.max(0,(now-start)/ms));el.innerHTML=html(from+(to-from)*(1-(1-p)**3));if(p<1)requestAnimationFrame(step);};
+  requestAnimationFrame(step);
+}
+function confetti(count=130){
+  if(calm())return;
+  const canvas=$('confetti'),ctx=canvas.getContext('2d'),w=canvas.width=canvas.offsetWidth,h=canvas.height=canvas.offsetHeight,colors=['#ff8a4c','#5eead4','#ffd166','#4ade80','#ffffff'];
+  const bits=Array.from({length:count},()=>({x:w/2+(Math.random()-.5)*w*.3,y:h*.5,vx:(Math.random()-.5)*20,vy:-Math.random()*16-4,size:6+Math.random()*7,spin:Math.random()*6,color:colors[Math.floor(Math.random()*colors.length)]}));
+  const start=performance.now();
+  const frame=now=>{const t=(now-start)/1000;ctx.clearRect(0,0,w,h);if(t>3.2)return;for(const b of bits){b.vy+=.35;b.vx*=.99;b.x+=b.vx;b.y+=b.vy;b.spin+=.2;ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.spin);ctx.globalAlpha=Math.max(0,1-t/3.2);ctx.fillStyle=b.color;ctx.fillRect(-b.size/2,-b.size/4,b.size,b.size/2);ctx.restore();}requestAnimationFrame(frame);};
+  requestAnimationFrame(frame);
+}
+function splash(text){const el=$('round-splash');el.textContent=text;el.classList.remove('show');void el.offsetWidth;el.classList.add('show');}
+function verdict(total){return total>=9000?'FULL RATED POWER':total>=7000?'STRONG GALE':total>=4500?'FRESH BREEZE':total>=2000?'LIGHT AIR':'DEAD CALM';}
+function openLobby(){$('stage').classList.add('lobby-open');}
+function closeLobby(){$('stage').classList.remove('lobby-open');}
+function setMapSize(size){size=Math.max(1,Math.min(3,Number(size)||2));$('guess-console').dataset.size=size;$('map-smaller').disabled=size===1;$('map-larger').disabled=size===3;}
+function collapseConsole(delay=450){clearTimeout(collapseTimer);collapseTimer=setTimeout(()=>{const box=$('guess-console');if(!consolePinned&&!box.matches(':hover')&&!$('guess-form').contains(document.activeElement))box.classList.remove('expanded');},delay);}
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,5500);}
 function readStorage(key, fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
 function saveStorage(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{toast('Browser storage is unavailable. Export your pack or scores to keep them.');return false;}}
-function showMessage(message){$('viewer-message').textContent=message;$('viewer-message').hidden=!message;}
+function showMessage(message){$('viewer-message').textContent=$('lobby-status').textContent=message;$('viewer-message').hidden=!message;}
 function setBusy(busy){state.busy=busy;$('street-button').disabled=busy;$('join-button').disabled=busy;$('practice-button').disabled=busy;}
 function setHostBusy(busy){state.hostBusy=busy;$('find-candidate').disabled=busy||!state.google;$('save-candidate').disabled=busy||!state.candidate;}
 function updatePack(){ $('pack-count').textContent=`${state.pack.length} checked scene${state.pack.length===1?'':'s'}`;$('export-pack').disabled=!state.pack.length; }
@@ -23,12 +61,13 @@ function updateOemCount(){
   const count=state.turbines.filter(t=>matchesScope(t,$('pool').value)&&matchesOem(t,$('oem-filter').value)).length;
   $('oem-pool-count').textContent=`${format(count)} turbine candidates in this location pool${$('oem-filter').value?` for ${$('oem-filter').value}`:''}. Street View coverage still needs checking.`;
 }
-function stopRoundTimer(){clearInterval(roundTimer);roundTimer=null;state.deadline=null;}
+function stopRoundTimer(){clearInterval(roundTimer);roundTimer=null;state.deadline=null;document.body.classList.remove('urgent');}
 function tickRoundTimer(){
   if(!state.active||state.submitted||state.deadline===null)return;
   const seconds=Math.max(0,Math.ceil((state.deadline-Date.now())/1000));
   $('timer-value').textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
-  $('round-timer').classList.toggle('urgent',seconds<=20);
+  $('round-timer').classList.toggle('urgent',seconds<=20);document.body.classList.toggle('urgent',seconds<=20);
+  $('round-timer').style.setProperty('--left',Math.max(0,(state.deadline-Date.now())/(state.roundSeconds*1000)));
   if(seconds<=20&&$('timer-warning').hidden){$('timer-warning').innerHTML='Time is running out! <strong id="warning-seconds" role="timer" aria-live="off">20</strong> seconds left. Lock in your guesses.';$('timer-warning').hidden=false;}
   if($('warning-seconds'))$('warning-seconds').textContent=seconds;
   if(seconds===0&&!state.busy)submitGuess({preventDefault(){}},true);
@@ -63,7 +102,7 @@ function showRoundHistory(){
   if(!$('history-dialog').open)$('history-dialog').showModal();
 }
 function setFieldsDisabled(value){for(const id of ['oem','power','rotor'])$(id).disabled=value;}
-function updateScores(){const totals=state.results.reduce((a,r)=>({location:a.location+r.score.location,knowledge:a.knowledge+r.score.knowledge,total:a.total+r.score.total}),{location:0,knowledge:0,total:0});for(const key of ['location','knowledge','total'])$(key+'-score').innerHTML=`${format(totals[key])} <em>pts</em>`;}
+function updateScores(){const totals=state.results.reduce((a,r)=>({location:a.location+r.score.location,knowledge:a.knowledge+r.score.knowledge,total:a.total+r.score.total}),{location:0,knowledge:0,total:0});for(const key of ['location','knowledge','total'])countTo($(key+'-score'),totals[key],value=>`${format(value)} <em>pts</em>`);countTo($('hud-score'),totals.total);}
 function updateDots(){ $('round-dots').innerHTML=Array.from({length:state.rounds.length||5},(_,i)=>`<span class="${i<state.results.length?'done':i===state.index&&state.active?'current':''}"></span>`).join(''); }
 function setDemo(turbine,index=0){state.viewToken++;lockedPano=null;if(panorama)panorama.setVisible(false);$('pano').hidden=true;$('viewer').classList.remove('google');$('scene').hidden=false;$('scene').innerHTML=landscape(turbine,index);$('practice-badge').hidden=false;$('target-label').hidden=false;$('view-mode').textContent='ILLUSTRATED PRACTICE';$('scene-note').textContent='Illustration only: no real location or turbine-identification clues.';showMessage('');resetView();}
 function transformDemo(){$('scene').style.transform=`translate(${panX}px,${panY}px) scale(${demoZoom})`;$('target-label').hidden=panX!==0||panY!==0||demoZoom!==1;$('compass').style.transform=`rotate(${-panX/8}deg)`;}
@@ -73,9 +112,11 @@ function initMap(){
   if(!window.L){$('map').textContent='Map library unavailable. Reload the page.';return;}
   map=L.map('map',{worldCopyJump:true,minZoom:2,maxZoom:19}).setView([40,5],2);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
-  map.on('click',e=>{if(!state.active||state.submitted||state.busy)return;state.guess={lat:e.latlng.lat,lng:((e.latlng.lng+180)%360+360)%360-180};if(guessMarker)guessMarker.setLatLng(e.latlng);else guessMarker=L.marker(e.latlng,{icon:L.divIcon({className:'guess-pin',iconSize:[19,19],iconAnchor:[9,9]})}).addTo(map);$('map-hint').textContent='Pin placed. Click again to adjust your guess.';});
+  // Keep the map centred while the console grows or shrinks around it.
+  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{map.invalidateSize();revealFit?.();}).observe($('map'));
+  map.on('click',e=>{if(!state.active||state.submitted||state.busy||swallowClick)return;state.guess={lat:e.latlng.lat,lng:((e.latlng.lng+180)%360+360)%360-180};if(guessMarker)map.removeLayer(guessMarker);guessMarker=L.marker(e.latlng,{icon:L.divIcon({className:'pin-wrap',html:'<span class="guess-pin"></span>',iconSize:[22,22],iconAnchor:[11,11]})}).addTo(map);$('map-hint').textContent='Pin placed. Click again to adjust your guess.';state.confirmMissing=false;updateAnswerState();});
 }
-function clearMap(){if(!map)return;if(guessMarker){map.removeLayer(guessMarker);guessMarker=null;}resultLayers.forEach(l=>map.removeLayer(l));resultLayers=[];resetMapView();$('map-hint').textContent='⌖ Click the map to place your guess';}
+function clearMap(){if(!map)return;if(guessMarker){map.removeLayer(guessMarker);guessMarker=null;}resultLayers.forEach(l=>map.removeLayer(l));resultLayers=[];revealFit=null;resetMapView();$('map-hint').textContent='⌖ Click the map to place your guess';}
 async function startGame(mode, joinOnly=false){
   if(state.busy)return;
   if(!state.turbines.length)return toast('The turbine register has not loaded yet.');
@@ -100,7 +141,7 @@ async function startGame(mode, joinOnly=false){
         const prepared=$('use-pack').checked?seededShuffle(state.pack.filter(scene=>matchesScope(state.byId.get(scene.turbineId),scope)&&matchesOem(state.byId.get(scene.turbineId),oemFilter)),routeSeed).slice(0,5):[];
         const scenes=prepared.length===5?prepared:await generateScenes(routeSeed,prepared,scope,oemFilter);
         const approved=await reviewScenes(code,scenes,scope,oemFilter);
-        if(!approved){showMessage('Game preparation cancelled. Choose New game when you are ready to check the locations.');return;}
+        if(!approved){showMessage('Game preparation cancelled. Choose New game when you are ready to check the locations.');if(!state.active)openLobby();return;}
         room=await sessions.createRoom(code,approved,scope,{roundSeconds,oemFilter});
       }
       if(room.rounds.some(scene=>!state.byId.has(scene.turbineId)))throw new Error('This game contains unverified international data. The host must create a new Denmark game.');
@@ -116,31 +157,48 @@ async function startGame(mode, joinOnly=false){
     $('seed').value=code;$('pool').value=state.scope;$('pool').disabled=$('seed').disabled=$('team').disabled=true;
     $('session-banner').hidden=!room;
     $('session-status').textContent=room?`Game ${code} · ${rounds.length} shared scenes · ${state.roundSeconds/60} min per round${state.oemFilter?` - ${state.oemFilter} only`:''} - each team plays at its own pace${sessions.server?'':' · same-browser mode; use the Python server for separate devices'}`:'';
+    $('stage').classList.add('has-game');closeLobby();
     updateScores();await loadRound();
-  }catch(error){toast(error.message);if(!state.active)showMessage(error.message);}finally{setBusy(false);}
+  }catch(error){toast(error.message);if(!state.active){showMessage(error.message);openLobby();}}finally{setBusy(false);}
 }
 async function loadRound(){
   stopRoundTimer();$('round-timer').hidden=true;$('timer-warning').hidden=true;
-  state.submitted=false;state.guess=null;publishProgress();clearMap();$('guess-form').reset();setFieldsDisabled(false);$('result').hidden=true;$('skip-scene').hidden=true;$('submit-guess').disabled=true;
+  $('stage').classList.remove('revealed');state.confirmMissing=false;
+  state.submitted=false;state.guess=null;publishProgress();clearMap();$('guess-form').reset();setFieldsDisabled(false);updateAnswerState();$('result').hidden=true;$('skip-scene').hidden=true;$('submit-guess').disabled=true;
   $('round-label').textContent=`Round ${state.index+1} of ${state.rounds.length}`;$('mode-label').textContent=state.mode==='practice'?'Illustrated practice · real register data':`Street View · ${state.team}`;
   $('scene-tag').textContent=`${state.scope==='DK'?'DK':'WORLD'} / ${String(state.index+1).padStart(2,'0')}`;
-  updateDots();
+  updateDots();splash(`Round ${state.index+1}`);
   const t=current();
   if(state.mode==='practice'){setDemo(t,state.index);$('submit-guess').disabled=false;startRoundTimer();}
   else{const ok=await showStreet(state.rounds[state.index].scene);if(ok&&state.active&&!state.submitted){$('submit-guess').disabled=false;startRoundTimer();}else if(!ok)$('skip-scene').hidden=false;}
 }
-function revealMap(t){if(!map)return;resultLayers.push(L.marker([t.lat,t.lng],{icon:L.divIcon({className:'answer-pin',iconSize:[19,19],iconAnchor:[9,9]})}).addTo(map).bindTooltip('Actual turbine',{direction:'top'}));if(state.guess){resultLayers.push(L.polyline([[state.guess.lat,state.guess.lng],[t.lat,t.lng]],{color:'#dc8053',weight:2,dashArray:'6 6'}).addTo(map));map.fitBounds([[state.guess.lat,state.guess.lng],[t.lat,t.lng]],{padding:[35,35],maxZoom:13});}else map.setView([t.lat,t.lng],12);}
-function submitGuess(event,timedOut=false){
+function revealMap(t){
+  if(!map)return;
+  resultLayers.push(L.marker([t.lat,t.lng],{icon:L.divIcon({className:'answer-marker',html:turbineIcon,iconSize:[40,52],iconAnchor:[20,50]})}).addTo(map).bindTooltip('Actual turbine',{direction:'top',offset:[0,-48]}));
+  if(state.guess){resultLayers.push(L.polyline([[state.guess.lat,state.guess.lng],[t.lat,t.lng]],{color:'#ff8a4c',weight:3,dashArray:'8 8',className:'guess-line'}).addTo(map));revealFit=()=>map.fitBounds([[state.guess.lat,state.guess.lng],[t.lat,t.lng]],{padding:[50,50],maxZoom:13,animate:false});}
+  else revealFit=()=>map.setView([t.lat,t.lng],12,{animate:false});
+  // Refitted by the map's ResizeObserver while the reveal panel grows.
+  revealFit();
+}
+function submitGuess(event,timedOut=false,force=false){
   event.preventDefault();if(!state.active||state.submitted||state.busy)return;
+  timedOut=timedOut||(state.deadline!==null&&Date.now()>=state.deadline);
+  // A first press with blanks only warns; pressing again submits them for zero.
+  const missing=missingAnswers();
+  if(missing.length&&!timedOut&&!force&&!state.confirmMissing){state.confirmMissing=true;updateAnswerState(true);toast(`Not answered yet: ${missing.map(answer=>answer[1]).join(', ')}. Press again to lock in anyway; blanks score zero.`);return;}
   const t=current(),guess={position:state.guess,oem:$('oem').value,power:$('power').value,rotor:$('rotor').value};
-  timedOut=timedOut||(state.deadline!==null&&Date.now()>=state.deadline);stopRoundTimer();
+  stopRoundTimer();$('toast').hidden=true;
   $('timer-warning').hidden=!timedOut;if(timedOut){$('timer-warning').textContent='Time is up. Your current answers have been submitted.';$('timer-value').textContent='0:00';}
-  state.submitted=true;const score=scoreRound(t,guess,state.scope);state.results.push({turbineId:t.id,score,guess});setFieldsDisabled(true);$('submit-guess').disabled=true;revealMap(t);updateScores();updateDots();
+  state.submitted=true;const score=scoreRound(t,guess,state.scope);state.results.push({turbineId:t.id,score,guess});setFieldsDisabled(true);$('submit-guess').disabled=true;updateAnswerState();$('stage').classList.add('revealed');revealMap(t);updateScores();updateDots();
   saveRoundHistory(t,guess,score);
   const final=state.index===state.rounds.length-1;
-  $('result').innerHTML=`<div class="result-top"><div><p class="eyebrow">${final?'GAME COMPLETE':'THE REVEAL'} · ROUND ${state.index+1}</p><h2>${escape(t.oem)}</h2><p>${escape(locationLabel(t))} · ${score.distance===null?'No map pin placed':`${score.distance<1?`${Math.round(score.distance*1000)} m`:`${score.distance.toFixed(1)} km`} from your guess`} · <b>${format(score.total)} / 10,000 pts</b></p></div><button class="dark-button" id="next-round">${final?'Play again':'Next turbine'} ↗</button></div><div class="result-breakdown">${[['OEM',t.oem,guess.oem,score.parts.oem,2000],['Rated power',`${format(t.powerKw)} kW`,guess.power?`${guess.power} kW`:'',score.parts.power,1500],['Rotor diameter',`${t.rotorDiameterM.toLocaleString('en-GB')} m`,guess.rotor?`${guess.rotor} m`:'',score.parts.rotor,1500]].map(([label,answer,g,points,max])=>`<div>${escape(label)}<strong>${escape(answer)}</strong><small>Your guess: ${escape(g||'—')}</small><small>${format(points)} / ${format(max)} pts</small></div>`).join('')}</div><p class="field-note">${escape(sourceNote(t))}${state.sources[t.sourceKey]?` <a href="${escape(state.sources[t.sourceKey].url)}" target="_blank" rel="noreferrer">Source</a>`:''}</p>`;
-  $('result').hidden=false;$('next-round').onclick=()=>{if(final)startGame(state.mode);else{state.index++;loadRound();$('viewer').scrollIntoView({behavior:'smooth',block:'center'});}};
-  if(final){state.active=false;$('pool').disabled=$('seed').disabled=$('team').disabled=$('oem-filter').disabled=$('round-minutes').disabled=false;saveFinishedGame();}
+  const away=score.distance===null?'No map pin placed':`${score.distance<1?`${Math.round(score.distance*1000)} m`:`${score.distance.toFixed(1)} km`} away`;
+  const tile=([label,answer,note,points,max])=>`<div class="${points>=max*.9?'great':points?'':'zero'}">${escape(label)}<strong>${escape(answer)}</strong><small>${escape(note)}</small><small>${format(points)} / ${format(max)} pts</small><div class="score-bar"><i style="--p:${Math.round(points/max*100)}%"></i></div></div>`;
+  $('result').innerHTML=`<div class="result-top"><div><p class="eyebrow">${final?'GAME COMPLETE':'THE REVEAL'} · ROUND ${state.index+1} · <span class="result-verdict">${verdict(score.total)}</span></p><h2>${escape(t.oem)}</h2><p>${escape(locationLabel(t))}${final?` · <b>Game total ${format(state.results.reduce((sum,r)=>sum+r.score.total,0))} pts</b>`:''}</p></div><div class="result-total"><span id="result-total">0</span> <small>/ 10,000 pts</small></div></div><div class="result-breakdown">${[['Location',away,score.distance===null?'Your guess: —':'From your pin',score.location,5000],['OEM',t.oem,`Your guess: ${guess.oem||'—'}`,score.parts.oem,2000],['Rated power',`${format(t.powerKw)} kW`,`Your guess: ${guess.power?`${guess.power} kW`:'—'}`,score.parts.power,1500],['Rotor diameter',`${t.rotorDiameterM.toLocaleString('en-GB')} m`,`Your guess: ${guess.rotor?`${guess.rotor} m`:'—'}`,score.parts.rotor,1500]].map(tile).join('')}</div><div class="result-actions">${final?'<button class="outline-button" id="to-lobby">Back to lobby</button>':''}<button class="dark-button" id="next-round">${final?'Play again':'Next turbine'} ↗</button></div><p class="field-note">${escape(sourceNote(t))}${state.sources[t.sourceKey]?` <a href="${escape(state.sources[t.sourceKey].url)}" target="_blank" rel="noreferrer">Source</a>`:''}</p>`;
+  $('result').hidden=false;countTo($('result-total'),score.total,format,1400);
+  if(final||score.total>=7000)confetti(final?220:130);
+  $('next-round').onclick=()=>{if(final)startGame(state.mode);else{state.index++;loadRound();$('viewer').scrollIntoView({behavior:'smooth',block:'center'});}};
+  if(final){$('to-lobby').onclick=openLobby;state.active=false;$('pool').disabled=$('seed').disabled=$('team').disabled=$('oem-filter').disabled=$('round-minutes').disabled=false;saveFinishedGame();}
   if(!final)publishProgress();
   $('result').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
@@ -178,7 +236,7 @@ async function connectGoogle(){
   }catch(error){state.google=false;$('google-status').textContent=error.message;toast(error.message);return false;}finally{$('connect-google').disabled=false;}
 }
 function createPanorama(element, getLocked){
-  const view=new google.maps.StreetViewPanorama(element,{visible:true,disableDefaultUI:true,linksControl:false,clickToGo:false,showRoadLabels:false,addressControl:false,enableCloseButton:false,fullscreenControl:false,zoomControl:true,panControl:true,motionTracking:false,motionTrackingControl:false,scrollwheel:true});
+  const view=new google.maps.StreetViewPanorama(element,{visible:true,disableDefaultUI:true,linksControl:false,clickToGo:false,showRoadLabels:false,addressControl:false,enableCloseButton:false,fullscreenControl:false,zoomControl:true,panControl:true,zoomControlOptions:{position:google.maps.ControlPosition.LEFT_BOTTOM},panControlOptions:{position:google.maps.ControlPosition.LEFT_BOTTOM},motionTracking:false,motionTrackingControl:false,scrollwheel:true});
   view.addListener('pano_changed',()=>{const locked=getLocked();if(locked&&view.getPano()!==locked)view.setPano(locked);});
   if(typeof ResizeObserver==='function')new ResizeObserver(()=>google.maps.event.trigger(view,'resize')).observe(element);
   return view;
@@ -358,7 +416,7 @@ async function boot(){
   sessions.onKey=key=>{if(!state.google)$('api-key').value=key;};
   const joinCode=new URLSearchParams(location.search).get('game');
   $('seed').value=joinCode||newGameCode();
-  if(joinCode){$('round-label').textContent=`Join game ${joinCode}`;$('mode-label').textContent='Enter your team name, then choose Join game';}
+  if(joinCode){$('round-label').textContent=`Join game ${joinCode}`;$('mode-label').textContent='Enter your team name, then choose Join game';if(state.turbines.length)showMessage(`Game ${joinCode} is waiting. Enter your team name, then choose Join game.`);}
   $('find-candidate').disabled=true;
   setBusy(false);
 }
@@ -382,7 +440,7 @@ $('export-pack').onclick=()=>download('turbine-guessr-rounds.json',{version:1,so
 $('export-scores').onclick=async()=>{try{const room=state.room?await sessions.getRoom(state.room.code):null;download('turbine-guessr-scores.json',room?.scores||readStorage('tg-scores',[]));}catch(error){toast(error.message);}};
 $('clear-pack').onclick=()=>{if(!state.pack.length||!confirm('Clear saved scenes for future games? Games already running are unchanged.'))return;state.pack=[];saveStorage('tg-pack',[]);updatePack();toast('Pack cleared. Current games are unchanged.');};
 $('import-pack').onchange=async event=>{const file=event.target.files[0];if(!file)return;try{if(file.size>200000)throw new Error('Round pack file is too large.');const pack=validatePack(JSON.parse(await file.text()),new Set(state.byId.keys()));state.pack=pack;saveStorage('tg-pack',pack);updatePack();toast(`Imported ${pack.length} checked scenes for your next new game code.`);}catch(error){toast(`Import failed: ${error.message}`);}finally{event.target.value='';}};
-$('skip-scene').onclick=()=>{if(!state.active||state.submitted||state.busy)return;state.guess=null;for(const id of ['oem','power','rotor'])$(id).value='';submitGuess({preventDefault(){}});$('skip-scene').hidden=true;};
+$('skip-scene').onclick=()=>{if(!state.active||state.submitted||state.busy)return;state.guess=null;for(const id of ['oem','power','rotor'])$(id).value='';submitGuess({preventDefault(){}},false,true);$('skip-scene').hidden=true;};
 $('copy-join-link').onclick=async()=>{const url=new URL('/',sessions.joinBaseUrl);url.searchParams.set('game',state.seed);try{await navigator.clipboard.writeText(url.href);toast('Join link copied. Send it to participants on the same network.');}catch{toast(`Join link: ${url.href}`);}};
 window.addEventListener('storage',event=>{if(event.key==='tg-pack'){try{const saved=readStorage('tg-pack',[]);state.pack=saved.length?validatePack({version:1,rounds:saved},new Set(state.byId.keys())):[];updatePack();}catch{}}});
 $('zoom-in').onclick=()=>changeZoom(1);$('zoom-out').onclick=()=>changeZoom(-1);$('reset-view').onclick=resetView;
@@ -391,4 +449,20 @@ $('viewer').addEventListener('pointermove',e=>{if(!drag)return;panX=Math.max(-18
 for(const event of ['pointerup','pointercancel','lostpointercapture'])$('viewer').addEventListener(event,()=>drag=null);
 $('viewer').addEventListener('wheel',e=>{if(!$('pano').hidden)return;e.preventDefault();changeZoom(e.deltaY>0?-1:1);},{passive:false});
 $('viewer').addEventListener('keydown',e=>{if(!$('pano').hidden)return;const keys={ArrowLeft:[20,0],ArrowRight:[-20,0],ArrowUp:[0,10],ArrowDown:[0,-10]};if(keys[e.key]){e.preventDefault();panX=Math.max(-180,Math.min(180,panX+keys[e.key][0]));panY=Math.max(-60,Math.min(60,panY+keys[e.key][1]));transformDemo();}else if(e.key==='+'||e.key==='=')changeZoom(1);else if(e.key==='-')changeZoom(-1);});
+for(const id of ['oem','power','rotor'])$(id).addEventListener('input',()=>{state.confirmMissing=false;updateAnswerState();});
+$('nav-leaderboard').onclick=showLeaderboard;$('menu-button').onclick=openLobby;$('lobby-close').onclick=closeLobby;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('stage').matches('.has-game.lobby-open'))closeLobby();});
+// The guess console grows while hovered, like a GeoGuessr map; pin it to keep it open.
+$('guess-console').addEventListener('pointerenter',e=>{clearTimeout(collapseTimer);const box=$('guess-console');if(e.pointerType!=='mouse'&&!box.classList.contains('expanded')){swallowClick=true;setTimeout(()=>swallowClick=false,450);}box.classList.add('expanded');});
+$('guess-console').addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')collapseConsole();});
+$('guess-console').addEventListener('focusout',()=>collapseConsole());
+$('guess-console').addEventListener('focusin',()=>{clearTimeout(collapseTimer);$('guess-console').classList.add('expanded');});
+// Looking around the panorama minimizes the console to a small map. Capture phase,
+// so Street View's own handlers cannot swallow the event first.
+const lookAround=()=>{if(consolePinned)return;if($('guess-console').contains(document.activeElement))document.activeElement.blur();collapseConsole(0);};
+$('viewer').addEventListener('pointerdown',lookAround,true);$('viewer').addEventListener('wheel',lookAround,{capture:true,passive:true});
+$('map-smaller').onclick=()=>{setMapSize(Number($('guess-console').dataset.size)-1);saveStorage('tg-map-size',Number($('guess-console').dataset.size));};
+$('map-larger').onclick=()=>{setMapSize(Number($('guess-console').dataset.size)+1);saveStorage('tg-map-size',Number($('guess-console').dataset.size));};
+$('map-pin').onclick=()=>{consolePinned=!consolePinned;$('map-pin').setAttribute('aria-pressed',consolePinned);$('guess-console').classList.add('expanded');saveStorage('tg-map-pinned',consolePinned);};
+setMapSize(readStorage('tg-map-size',2));consolePinned=readStorage('tg-map-pinned',false)===true;$('map-pin').setAttribute('aria-pressed',consolePinned);$('guess-console').classList.toggle('expanded',consolePinned);
 boot();
